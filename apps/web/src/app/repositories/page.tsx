@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, PageHeader } from '@/components/ui';
@@ -22,20 +23,6 @@ interface GithubStatus {
   clientIdSource: 'settings' | 'environment' | 'none';
 }
 
-interface DeviceStartResponse {
-  userCode: string;
-  verificationUri: string;
-  expiresIn: number;
-  interval: number;
-}
-
-interface DevicePollResponse {
-  status: 'pending' | 'slow_down' | 'success' | 'expired' | 'denied' | 'error';
-  message: string | null;
-  interval: number | null;
-  login: string | null;
-}
-
 interface GithubRepoItem {
   id: number;
   fullName: string;
@@ -47,18 +34,36 @@ interface GithubRepoItem {
   importedRepositoryId: string | null;
 }
 
+interface PullAllItemResult {
+  repositoryId: string;
+  repositoryName: string;
+  localPath: string | null;
+  branch: string | null;
+  status: 'pulled' | 'up_to_date' | 'blocked' | 'failed' | 'skipped';
+  summary: string;
+  detail: string | null;
+  behind: number;
+}
+
+interface PullAllResult {
+  total: number;
+  mapped: number;
+  pulled: number;
+  upToDate: number;
+  blocked: number;
+  failed: number;
+  skipped: number;
+  results: PullAllItemResult[];
+  finishedAt: string;
+}
+
 export default function RepositoriesPage() {
   const qc = useQueryClient();
   const [name, setName] = useState('');
-  const [token, setToken] = useState('');
-  const [showPatFallback, setShowPatFallback] = useState(false);
-  const [clientId, setClientId] = useState('');
   const [search, setSearch] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [bulkImporting, setBulkImporting] = useState(false);
-  const [deviceSession, setDeviceSession] = useState<DeviceStartResponse | null>(null);
-  const [deviceMessage, setDeviceMessage] = useState<string | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [pullAllResult, setPullAllResult] = useState<PullAllResult | null>(null);
 
   const repos = useQuery({ queryKey: ['repositories'], queryFn: () => api.get<Repo[]>('/repositories') });
   const ghStatus = useQuery({ queryKey: ['github', 'status'], queryFn: () => api.get<GithubStatus>('/integrations/github/status') });
@@ -68,104 +73,11 @@ export default function RepositoriesPage() {
     enabled: Boolean(ghStatus.data?.connected),
   });
 
-  // Poll GitHub OAuth device flow automatically while waiting for browser sign-in
-  useEffect(() => {
-    if (!deviceSession) return;
-    let active = true;
-    let intervalMs = Math.max(2, deviceSession.interval) * 1000;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const poll = async () => {
-      if (!active) return;
-      try {
-        const res = await api.post<DevicePollResponse>('/integrations/github/device/poll', {});
-        if (!active) return;
-        if (res.status === 'success') {
-          setDeviceSession(null);
-          setDeviceMessage(`Connected as @${res.login ?? 'github-user'}.`);
-          await Promise.all([
-            qc.invalidateQueries({ queryKey: ['github'] }),
-            qc.invalidateQueries({ queryKey: ['repositories'] }),
-          ]);
-          return;
-        }
-        if (res.status === 'expired' || res.status === 'denied' || res.status === 'error') {
-          setDeviceSession(null);
-          setDeviceMessage(res.message ?? `GitHub login ${res.status}.`);
-          return;
-        }
-        if (res.status === 'slow_down' && res.interval) {
-          intervalMs = Math.max(intervalMs, res.interval * 1000);
-        }
-        setDeviceMessage('Waiting for you to authorize OSMIUM in your browser...');
-      } catch (err) {
-        if (!active) return;
-        setDeviceMessage((err as Error).message);
-      }
-      timer = setTimeout(() => void poll(), intervalMs);
-    };
-
-    timer = setTimeout(() => void poll(), intervalMs);
-    return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [deviceSession, qc]);
-
   const createLocal = useMutation({
     mutationFn: () => api.post('/repositories', { name: name.trim() }),
     onSuccess: () => {
       setName('');
       void qc.invalidateQueries({ queryKey: ['repositories'] });
-    },
-  });
-
-  const saveClientId = useMutation({
-    mutationFn: () => api.patch('/settings', { github: { clientId: clientId.trim() } }),
-    onSuccess: () => {
-      setClientId('');
-      void qc.invalidateQueries({ queryKey: ['github', 'status'] });
-    },
-  });
-
-  const startDeviceLogin = useMutation({
-    mutationFn: () => api.post<DeviceStartResponse>('/integrations/github/device/start', {}),
-    onSuccess: (data) => {
-      setDeviceSession(data);
-      setCopiedCode(false);
-      setDeviceMessage('Enter the code below in the GitHub login page that just opened.');
-      try {
-        window.open(data.verificationUri, '_blank', 'noopener,noreferrer');
-      } catch {
-        // user can click the link manually
-      }
-    },
-  });
-
-  const cancelDeviceLogin = useMutation({
-    mutationFn: () => api.post('/integrations/github/device/cancel', {}),
-    onSuccess: () => {
-      setDeviceSession(null);
-      setDeviceMessage(null);
-    },
-  });
-
-  const connectPat = useMutation({
-    mutationFn: () => api.post<GithubStatus>('/integrations/github/pat', { token: token.trim() }),
-    onSuccess: () => {
-      setToken('');
-      setShowPatFallback(false);
-      setImportStatus(null);
-      void qc.invalidateQueries({ queryKey: ['github'] });
-    },
-  });
-
-  const disconnectGh = useMutation({
-    mutationFn: () => api.post('/integrations/github/disconnect?confirm=true', { confirm: true }),
-    onSuccess: () => {
-      setImportStatus(null);
-      setDeviceMessage(null);
-      void qc.invalidateQueries({ queryKey: ['github'] });
     },
   });
 
@@ -222,38 +134,38 @@ export default function RepositoriesPage() {
     }
   };
 
-  const copyCode = async () => {
-    if (!deviceSession) return;
-    try {
-      await navigator.clipboard.writeText(deviceSession.userCode);
-      setCopiedCode(true);
-    } catch {
-      setCopiedCode(false);
-    }
-  };
+  const pullAll = useMutation({
+    mutationFn: () => api.post<PullAllResult>('/repositories/sync/pull-all', { confirm: true }),
+    onSuccess: (data) => {
+      setPullAllResult(data);
+      void qc.invalidateQueries({ queryKey: ['repositories'] });
+      void qc.invalidateQueries({ queryKey: ['sync-history'] });
+    },
+  });
 
   const filteredGhRepos = (ghRepos.data ?? []).filter((item) =>
     !search.trim() || item.fullName.toLowerCase().includes(search.toLowerCase()),
   );
   const unimportedCount = (ghRepos.data ?? []).filter((item) => !item.importedRepositoryId).length;
-  const anyError = repos.error || ghStatus.error || startDeviceLogin.error || saveClientId.error || connectPat.error || importOne.error || createLocal.error;
+  const mappedCount = (repos.data ?? []).filter((repo) => Boolean(repo.local)).length;
+  const anyError = repos.error || ghStatus.error || importOne.error || createLocal.error || pullAll.error;
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Repositories" description="Sign in with GitHub in your browser to import repositories, or add local repositories." />
+      <PageHeader title="Repositories" description="Import repositories from your connected GitHub account, add local repositories, or pull all mapped repos." />
       {anyError && <ErrorBanner message={(anyError as Error).message} />}
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-medium">GitHub Account</h2>
+            <h2 className="text-sm font-medium">GitHub Import</h2>
             <p className="text-[11px] text-[var(--text-muted)]">
               {ghStatus.data?.connected
-                ? `Connected as @${ghStatus.data.login} (${ghStatus.data.tokenType ?? 'oauth'}) — stored securely in OS secret store.`
-                : 'Sign in using GitHub’s browser OAuth login (Device Flow). No manual token copying needed.'}
+                ? `Connected as @${ghStatus.data.login} (${ghStatus.data.tokenType ?? 'oauth'}). Manage your login in Settings.`
+                : 'Connect your GitHub account in Settings to browse and import repositories.'}
             </p>
           </div>
-          {ghStatus.data?.connected && (
+          {ghStatus.data?.connected ? (
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => void refreshGhRepos()} disabled={bulkImporting || ghRepos.isFetching}>
                 Refresh List
@@ -261,114 +173,24 @@ export default function RepositoriesPage() {
               <Button onClick={() => void importAllGithubRepos()} disabled={bulkImporting || unimportedCount === 0}>
                 {bulkImporting ? 'Importing...' : `Import All (${unimportedCount})`}
               </Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  if (window.confirm('Disconnect GitHub and remove the stored authorization?')) disconnectGh.mutate();
-                }}
-                disabled={bulkImporting}
+              <Link
+                href="/settings"
+                className="inline-flex items-center rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg)]"
               >
-                Disconnect
-              </Button>
+                Manage in Settings
+              </Link>
             </div>
+          ) : (
+            <Link
+              href="/settings"
+              className="inline-flex items-center rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+            >
+              Log in with GitHub in Settings
+            </Link>
           )}
         </div>
 
-        {!ghStatus.data?.connected ? (
-          <div className="space-y-3">
-            {!ghStatus.data?.clientIdConfigured && !deviceSession && (
-              <div className="rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-3 text-xs space-y-2">
-                <div className="font-medium text-[var(--warning)]">One-time setup: GitHub OAuth Client ID</div>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  To enable browser sign-in without pasting tokens, create a free GitHub OAuth App (with <strong>Enable Device Flow</strong> checked) at{' '}
-                  <a href="https://github.com/settings/developers" target="_blank" rel="noreferrer" className="text-[var(--accent)] underline">
-                    github.com/settings/developers
-                  </a>{' '}
-                  and paste its Client ID once below.
-                </p>
-                <form
-                  className="flex flex-wrap gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!clientId.trim()) return;
-                    saveClientId.mutate();
-                  }}
-                >
-                  <div className="min-w-64 flex-1">
-                    <Input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Ov23li..." required />
-                  </div>
-                  <Button type="submit" disabled={saveClientId.isPending}>
-                    {saveClientId.isPending ? 'Saving...' : 'Save Client ID'}
-                  </Button>
-                </form>
-              </div>
-            )}
-
-            {deviceSession ? (
-              <div className="rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 p-4 space-y-3 text-xs">
-                <div className="font-medium">Finish logging in to GitHub in your browser</div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="rounded border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 font-mono text-lg font-semibold tracking-widest">
-                    {deviceSession.userCode}
-                  </span>
-                  <Button variant="secondary" onClick={() => void copyCode()}>
-                    {copiedCode ? 'Copied!' : 'Copy Code'}
-                  </Button>
-                  <a
-                    href={deviceSession.verificationUri}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
-                  >
-                    Open GitHub Login
-                  </a>
-                  <Button variant="danger" onClick={() => cancelDeviceLogin.mutate()}>
-                    Cancel
-                  </Button>
-                </div>
-                {deviceMessage && <div className="text-[11px] text-[var(--text-muted)]">{deviceMessage}</div>}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  onClick={() => startDeviceLogin.mutate()}
-                  disabled={!ghStatus.data?.clientIdConfigured || startDeviceLogin.isPending}
-                >
-                  {startDeviceLogin.isPending ? 'Starting login...' : 'Log in with GitHub'}
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setShowPatFallback((v) => !v)}
-                  className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] underline"
-                >
-                  {showPatFallback ? 'Hide token fallback' : 'Or use a personal access token'}
-                </button>
-              </div>
-            )}
-
-            {deviceMessage && !deviceSession && (
-              <div className="text-xs text-[var(--text-muted)]">{deviceMessage}</div>
-            )}
-
-            {showPatFallback && (
-              <form
-                className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!token.trim()) return;
-                  connectPat.mutate();
-                }}
-              >
-                <div className="min-w-64 flex-1">
-                  <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="ghp_... or github_pat_..." required />
-                </div>
-                <Button type="submit" variant="secondary" disabled={connectPat.isPending}>
-                  Connect with Token
-                </Button>
-              </form>
-            )}
-          </div>
-        ) : (
+        {ghStatus.data?.connected && (
           <div className="space-y-3">
             {importStatus && <div className="rounded border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-2 text-xs">{importStatus}</div>}
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter GitHub repositories..." />
@@ -423,7 +245,50 @@ export default function RepositoriesPage() {
       </Card>
 
       <div>
-        <h2 className="mb-3 text-sm font-medium">Imported Repositories ({repos.data?.length ?? 0})</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">Imported Repositories ({repos.data?.length ?? 0})</h2>
+          <Button
+            variant="secondary"
+            disabled={pullAll.isPending || mappedCount === 0}
+            onClick={() => pullAll.mutate()}
+          >
+            {pullAll.isPending ? 'Pulling All...' : `Pull All (${mappedCount})`}
+          </Button>
+        </div>
+        {pullAllResult && (
+          <Card className="mb-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-medium">
+                Pull All complete: {pullAllResult.pulled} pulled, {pullAllResult.upToDate} up to date
+                {pullAllResult.blocked > 0 ? `, ${pullAllResult.blocked} blocked` : ''}
+                {pullAllResult.failed > 0 ? `, ${pullAllResult.failed} failed` : ''}
+                {pullAllResult.skipped > 0 ? `, ${pullAllResult.skipped} skipped` : ''}.
+              </div>
+              <button
+                type="button"
+                onClick={() => setPullAllResult(null)}
+                className="text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text)]"
+              >
+                Dismiss
+              </button>
+            </div>
+            {pullAllResult.results.some((r) => r.status !== 'up_to_date' && r.status !== 'skipped') && (
+              <ul className="space-y-1">
+                {pullAllResult.results
+                  .filter((r) => r.status !== 'up_to_date' && r.status !== 'skipped')
+                  .map((r) => (
+                    <li key={r.repositoryId} className="rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
+                      <Badge tone={r.status === 'pulled' ? 'success' : r.status === 'blocked' ? 'warning' : 'danger'}>
+                        {r.status}
+                      </Badge>
+                      <span className="ml-2 font-medium">{r.repositoryName}</span>
+                      <span className="ml-2 text-[var(--text-muted)]">{r.detail ?? r.summary}</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </Card>
+        )}
         {repos.isSuccess && repos.data.length === 0 ? (
           <EmptyState title="No repositories linked" description="Log in with GitHub above to bulk-import your repositories, or add a local repository." />
         ) : (

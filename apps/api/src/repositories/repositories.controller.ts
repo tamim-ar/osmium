@@ -7,6 +7,7 @@ import {
   DiscoverInputSchema,
   GitDiffQuerySchema,
   LocalMapInputSchema,
+  PullAllInputSchema,
   RepositoryCreateInputSchema,
   RepositoryListQuerySchema,
   RepositoryUpdateInputSchema,
@@ -18,6 +19,7 @@ import {
   type DiscoverInput,
   type GitDiffQuery,
   type LocalMapInput,
+  type PullAllInput,
   type RepositoryCreateInput,
   type RepositoryListQuery,
   type RepositoryUpdateInput,
@@ -31,6 +33,7 @@ import { SyncService } from './sync.service';
 
 const SyncActionParamSchema = z.object({ action: SyncActionSchema });
 const SyncBodySchema = SyncExecuteInputSchema.default({});
+const PullAllBodySchema = PullAllInputSchema.default({});
 
 @Controller('repositories')
 export class RepositoriesController {
@@ -58,6 +61,11 @@ export class RepositoriesController {
   syncHistory(@Query('repositoryId') repositoryId?: string, @Query('limit') limit?: string) {
     const parsed = limit ? Number.parseInt(limit, 10) : NaN;
     return this.sync.history(repositoryId || undefined, Number.isFinite(parsed) ? parsed : 50);
+  }
+
+  @Post('sync/pull-all')
+  pullAll(@Body(new ZodPipe(PullAllBodySchema, 'Invalid pull-all request')) body: PullAllInput) {
+    return this.sync.pullAll(body ?? {});
   }
 
   @Get(':id')

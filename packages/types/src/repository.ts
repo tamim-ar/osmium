@@ -293,6 +293,40 @@ export const SyncExecuteInputSchema = z.object({
 });
 export type SyncExecuteInput = z.infer<typeof SyncExecuteInputSchema>;
 
+export const PullAllInputSchema = z.object({
+  /** Explicit confirmation to execute fast-forward pulls across all mapped repositories. */
+  confirm: z.boolean().optional(),
+});
+export type PullAllInput = z.infer<typeof PullAllInputSchema>;
+
+export const PullAllItemStatusSchema = z.enum(['pulled', 'up_to_date', 'blocked', 'failed', 'skipped']);
+export type PullAllItemStatus = z.infer<typeof PullAllItemStatusSchema>;
+
+export const PullAllItemResultSchema = z.object({
+  repositoryId: IdSchema,
+  repositoryName: z.string(),
+  localPath: z.string().nullable(),
+  branch: z.string().nullable(),
+  status: PullAllItemStatusSchema,
+  summary: z.string(),
+  detail: z.string().nullable(),
+  behind: z.number().int().nonnegative().default(0),
+});
+export type PullAllItemResult = z.infer<typeof PullAllItemResultSchema>;
+
+export const PullAllResultSchema = z.object({
+  total: z.number().int().nonnegative(),
+  mapped: z.number().int().nonnegative(),
+  pulled: z.number().int().nonnegative(),
+  upToDate: z.number().int().nonnegative(),
+  blocked: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  results: z.array(PullAllItemResultSchema),
+  finishedAt: IsoTimestampSchema,
+});
+export type PullAllResult = z.infer<typeof PullAllResultSchema>;
+
 export const SyncResultSchema = z.object({
   ok: z.boolean(),
   action: SyncActionSchema,

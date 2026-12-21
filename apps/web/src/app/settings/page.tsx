@@ -22,16 +22,90 @@ interface DbStatus {
   collections: Array<{ name: string; integrity: string; records: number | null; backupCount: number }>;
 }
 
+interface GithubStatus {
+  connected: boolean;
+  login: string | null;
+  name: string | null;
+  tokenType: string | null;
+  clientIdConfigured: boolean;
+  clientIdSource: 'settings' | 'environment' | 'none';
+}
+
+interface DeviceStartResponse {
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+}
+
+interface DevicePollResponse {
+  status: 'pending' | 'slow_down' | 'success' | 'expired' | 'denied' | 'error';
+  message: string | null;
+  interval: number | null;
+  login: string | null;
+}
+
 export default function SettingsPage() {
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<SettingsDoc>('/settings') });
   const dbStatus = useQuery({ queryKey: ['database', 'status'], queryFn: () => api.get<DbStatus>('/database/status') });
+  const ghStatus = useQuery({ queryKey: ['github', 'status'], queryFn: () => api.get<GithubStatus>('/integrations/github/status') });
 
   const [workspaceName, setWorkspaceName] = useState('');
   const [engineUrl, setEngineUrl] = useState('');
   const [aiKey, setAiKey] = useState('');
   const [resetPhrase, setResetPhrase] = useState('');
   const [resetDone, setResetDone] = useState<string | null>(null);
+  const [token, setToken] = useState('');
+  const [showPatFallback, setShowPatFallback] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const [deviceSession, setDeviceSession] = useState<DeviceStartResponse | null>(null);
+  const [deviceMessage, setDeviceMessage] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // Poll GitHub OAuth device flow automatically while waiting for browser sign-in
+  useEffect(() => {
+    if (!deviceSession) return;
+    let active = true;
+    let intervalMs = Math.max(2, deviceSession.interval) * 1000;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const poll = async () => {
+      if (!active) return;
+      try {
+        const res = await api.post<DevicePollResponse>('/integrations/github/device/poll', {});
+        if (!active) return;
+        if (res.status === 'success') {
+          setDeviceSession(null);
+          setDeviceMessage(`Connected as @${res.login ?? 'github-user'}.`);
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: ['github'] }),
+            qc.invalidateQueries({ queryKey: ['repositories'] }),
+          ]);
+          return;
+        }
+        if (res.status === 'expired' || res.status === 'denied' || res.status === 'error') {
+          setDeviceSession(null);
+          setDeviceMessage(res.message ?? `GitHub login ${res.status}.`);
+          return;
+        }
+        if (res.status === 'slow_down' && res.interval) {
+          intervalMs = Math.max(intervalMs, res.interval * 1000);
+        }
+        setDeviceMessage('Waiting for you to authorize OSMIUM in your browser...');
+      } catch (err) {
+        if (!active) return;
+        setDeviceMessage((err as Error).message);
+      }
+      timer = setTimeout(() => void poll(), intervalMs);
+    };
+
+    timer = setTimeout(() => void poll(), intervalMs);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [deviceSession, qc]);
 
   useEffect(() => {
     if (settings.data) {
@@ -53,6 +127,63 @@ export default function SettingsPage() {
       void qc.invalidateQueries({ queryKey: ['settings'] });
     },
   });
+
+  const saveClientId = useMutation({
+    mutationFn: () => api.patch('/settings', { github: { clientId: clientId.trim() } }),
+    onSuccess: () => {
+      setClientId('');
+      void qc.invalidateQueries({ queryKey: ['github', 'status'] });
+    },
+  });
+
+  const startDeviceLogin = useMutation({
+    mutationFn: () => api.post<DeviceStartResponse>('/integrations/github/device/start', {}),
+    onSuccess: (data) => {
+      setDeviceSession(data);
+      setCopiedCode(false);
+      setDeviceMessage('Enter the code below in the GitHub login page that just opened.');
+      try {
+        window.open(data.verificationUri, '_blank', 'noopener,noreferrer');
+      } catch {
+        // user can click the link manually
+      }
+    },
+  });
+
+  const cancelDeviceLogin = useMutation({
+    mutationFn: () => api.post('/integrations/github/device/cancel', {}),
+    onSuccess: () => {
+      setDeviceSession(null);
+      setDeviceMessage(null);
+    },
+  });
+
+  const connectPat = useMutation({
+    mutationFn: () => api.post<GithubStatus>('/integrations/github/pat', { token: token.trim() }),
+    onSuccess: () => {
+      setToken('');
+      setShowPatFallback(false);
+      void qc.invalidateQueries({ queryKey: ['github'] });
+    },
+  });
+
+  const disconnectGh = useMutation({
+    mutationFn: () => api.post('/integrations/github/disconnect?confirm=true', { confirm: true }),
+    onSuccess: () => {
+      setDeviceMessage(null);
+      void qc.invalidateQueries({ queryKey: ['github'] });
+    },
+  });
+
+  const copyCode = async () => {
+    if (!deviceSession) return;
+    try {
+      await navigator.clipboard.writeText(deviceSession.userCode);
+      setCopiedCode(true);
+    } catch {
+      setCopiedCode(false);
+    }
+  };
 
   const createBackup = useMutation({
     mutationFn: () => api.post('/database/backups', { reason: 'manual-ui' }),
@@ -96,6 +227,137 @@ export default function SettingsPage() {
         <Button onClick={() => saveSettings.mutate()} disabled={saveSettings.isPending}>
           {saveSettings.isPending ? 'Saving...' : 'Save Settings'}
         </Button>
+      </Card>
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-medium">GitHub Account</h2>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {ghStatus.data?.connected
+                ? `Connected as @${ghStatus.data.login} (${ghStatus.data.tokenType ?? 'oauth'}) — stored securely in OS secret store.`
+                : 'Sign in using GitHub’s browser OAuth login (Device Flow). No manual token copying needed.'}
+            </p>
+          </div>
+          {ghStatus.data?.connected && (
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (window.confirm('Disconnect GitHub and remove the stored authorization?')) disconnectGh.mutate();
+              }}
+              disabled={disconnectGh.isPending}
+            >
+              Disconnect
+            </Button>
+          )}
+        </div>
+
+        {(ghStatus.error || saveClientId.error || startDeviceLogin.error || connectPat.error || disconnectGh.error) && (
+          <ErrorBanner
+            message={
+              ((ghStatus.error || saveClientId.error || startDeviceLogin.error || connectPat.error || disconnectGh.error) as Error)
+                .message
+            }
+          />
+        )}
+
+        {!ghStatus.data?.connected ? (
+          <div className="space-y-3">
+            {!ghStatus.data?.clientIdConfigured && !deviceSession && (
+              <div className="space-y-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-3 text-xs">
+                <div className="font-medium text-[var(--warning)]">One-time setup: GitHub OAuth Client ID</div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  To enable browser sign-in without pasting tokens, create a free GitHub OAuth App (with <strong>Enable Device Flow</strong> checked) at{' '}
+                  <a href="https://github.com/settings/developers" target="_blank" rel="noreferrer" className="text-[var(--accent)] underline">
+                    github.com/settings/developers
+                  </a>{' '}
+                  and paste its Client ID once below.
+                </p>
+                <form
+                  className="flex flex-wrap gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!clientId.trim()) return;
+                    saveClientId.mutate();
+                  }}
+                >
+                  <div className="min-w-64 flex-1">
+                    <Input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Ov23li..." required />
+                  </div>
+                  <Button type="submit" disabled={saveClientId.isPending}>
+                    {saveClientId.isPending ? 'Saving...' : 'Save Client ID'}
+                  </Button>
+                </form>
+              </div>
+            )}
+
+            {deviceSession ? (
+              <div className="space-y-3 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 p-4 text-xs">
+                <div className="font-medium">Finish logging in to GitHub in your browser</div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="rounded border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 font-mono text-lg font-semibold tracking-widest">
+                    {deviceSession.userCode}
+                  </span>
+                  <Button variant="secondary" onClick={() => void copyCode()}>
+                    {copiedCode ? 'Copied!' : 'Copy Code'}
+                  </Button>
+                  <a
+                    href={deviceSession.verificationUri}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+                  >
+                    Open GitHub Login
+                  </a>
+                  <Button variant="danger" onClick={() => cancelDeviceLogin.mutate()}>
+                    Cancel
+                  </Button>
+                </div>
+                {deviceMessage && <div className="text-[11px] text-[var(--text-muted)]">{deviceMessage}</div>}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  onClick={() => startDeviceLogin.mutate()}
+                  disabled={!ghStatus.data?.clientIdConfigured || startDeviceLogin.isPending}
+                >
+                  {startDeviceLogin.isPending ? 'Starting login...' : 'Log in with GitHub'}
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setShowPatFallback((v) => !v)}
+                  className="text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text)]"
+                >
+                  {showPatFallback ? 'Hide token fallback' : 'Or use a personal access token'}
+                </button>
+              </div>
+            )}
+
+            {deviceMessage && !deviceSession && (
+              <div className="text-xs text-[var(--text-muted)]">{deviceMessage}</div>
+            )}
+
+            {showPatFallback && (
+              <form
+                className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!token.trim()) return;
+                  connectPat.mutate();
+                }}
+              >
+                <div className="min-w-64 flex-1">
+                  <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="ghp_... or github_pat_..." required />
+                </div>
+                <Button type="submit" variant="secondary" disabled={connectPat.isPending}>
+                  Connect with Token
+                </Button>
+              </form>
+            )}
+          </div>
+        ) : deviceMessage ? (
+          <div className="text-xs text-[var(--text-muted)]">{deviceMessage}</div>
+        ) : null}
       </Card>
 
       <Card className="space-y-3">

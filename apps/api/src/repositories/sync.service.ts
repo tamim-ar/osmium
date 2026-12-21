@@ -1,8 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import {
+  PullAllInputSchema,
   SyncExecuteInputSchema,
   type LocalCommit,
   type GitStatus,
+  type PullAllInput,
+  type PullAllItemResult,
+  type PullAllResult,
   type RemoteCompare,
   type Repository,
   type SyncAction,
@@ -559,6 +563,166 @@ export class SyncService {
       statusAfter: refreshed.status,
       recordId: record.id,
       syncedAt: finishedAt,
+    };
+  }
+
+  /** Safely fetch and fast-forward pull all mapped repositories. Never discards local changes. */
+  async pullAll(input: PullAllInput = {}): Promise<PullAllResult> {
+    const parsed = parseOrThrow(PullAllInputSchema, input ?? {}, 'Invalid pull-all request');
+    const confirm = parsed.confirm === true;
+    const repositories = await this.database.collection<Repository>('repositories').list();
+    const results: PullAllItemResult[] = [];
+    let mapped = 0;
+    let pulled = 0;
+    let upToDate = 0;
+    let blocked = 0;
+    let failed = 0;
+    let skipped = 0;
+
+    for (const repo of repositories) {
+      if (!repo.local) {
+        skipped += 1;
+        results.push({
+          repositoryId: repo.id,
+          repositoryName: repo.name,
+          localPath: null,
+          branch: repo.github?.defaultBranch ?? null,
+          status: 'skipped',
+          summary: 'Skipped: no local clone mapped.',
+          detail: null,
+          behind: 0,
+        });
+        continue;
+      }
+
+      mapped += 1;
+      try {
+        // Fetch latest remote refs first so behind/ahead counts are up to date (read-only for working tree).
+        const fetchResult = await this.execute(repo.id, 'fetch', {});
+        if (!fetchResult.ok) {
+          failed += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: repo.local.path,
+            branch: repo.local.branch,
+            status: 'failed',
+            summary: `Fetch failed for '${repo.name}'.`,
+            detail: fetchResult.detail,
+            behind: repo.local.behind,
+          });
+          continue;
+        }
+
+        const pullResult = await this.execute(repo.id, 'pull', { confirm });
+        const behind = pullResult.statusAfter?.behind ?? (pullResult.plan?.steps.length ? repo.local.behind : 0);
+        const branch = pullResult.statusAfter?.branch ?? repo.local.branch;
+
+        if (pullResult.status === 'blocked') {
+          blocked += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: repo.local.path,
+            branch,
+            status: 'blocked',
+            summary: pullResult.summary,
+            detail: pullResult.detail,
+            behind: pullResult.statusAfter?.behind ?? 0,
+          });
+          continue;
+        }
+
+        if (pullResult.status === 'confirmation_required') {
+          blocked += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: repo.local.path,
+            branch,
+            status: 'blocked',
+            summary: pullResult.summary,
+            detail: 'Pass confirm=true to run fast-forward pulls across repositories.',
+            behind,
+          });
+          continue;
+        }
+
+        if (!pullResult.ok) {
+          failed += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: repo.local.path,
+            branch,
+            status: 'failed',
+            summary: pullResult.summary,
+            detail: pullResult.detail,
+            behind: pullResult.statusAfter?.behind ?? 0,
+          });
+          continue;
+        }
+
+        const didPull = (pullResult.plan?.steps.length ?? 0) > 0;
+        if (didPull) {
+          pulled += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: repo.local.path,
+            branch,
+            status: 'pulled',
+            summary: pullResult.summary,
+            detail: null,
+            behind: 0,
+          });
+        } else {
+          upToDate += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: repo.local.path,
+            branch,
+            status: 'up_to_date',
+            summary: pullResult.summary,
+            detail: null,
+            behind: 0,
+          });
+        }
+      } catch (err) {
+        failed += 1;
+        results.push({
+          repositoryId: repo.id,
+          repositoryName: repo.name,
+          localPath: repo.local.path,
+          branch: repo.local.branch,
+          status: 'failed',
+          summary: `Pull failed for '${repo.name}'.`,
+          detail: errorMessage(err),
+          behind: repo.local.behind,
+        });
+      }
+    }
+
+    const finishedAt = nowIso();
+    await this.activity.record({
+      type: 'sync.pull_all_completed',
+      entityType: 'repository',
+      entityId: 'all',
+      summary: `Pull all completed: ${pulled} pulled, ${upToDate} up to date, ${blocked} blocked, ${failed} failed, ${skipped} skipped.`,
+      metadata: { total: repositories.length, mapped, pulled, upToDate, blocked, failed, skipped },
+    });
+
+    return {
+      total: repositories.length,
+      mapped,
+      pulled,
+      upToDate,
+      blocked,
+      failed,
+      skipped,
+      results,
+      finishedAt,
     };
   }
 
