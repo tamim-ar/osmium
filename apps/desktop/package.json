@@ -1,0 +1,25 @@
+{
+  "name": "@nexora/desktop",
+  "productName": "Osmium",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OSMIUM Electron desktop shell with secure preload, IPC validation, and local repository discovery.",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json && electron dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "package:dir": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexora/config": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "electron": "^38.0.0",
+    "typescript": "5.9.3"
+  }
+}

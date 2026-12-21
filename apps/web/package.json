@@ -1,0 +1,35 @@
+{
+  "name": "@nexora/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OSMIUM web UI (Next.js App Router, static export compatible with Electron desktop).",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3000",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"const fs=require('fs');fs.rmSync('.next',{recursive:true,force:true});fs.rmSync('out',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexora/shared": "workspace:*",
+    "@nexora/types": "workspace:*",
+    "@nexora/utilities": "workspace:*",
+    "@tanstack/react-query": "^5.90.0",
+    "lucide-react": "^0.540.0",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "24.10.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "5.9.3"
+  }
+}

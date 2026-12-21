@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+release/
+*.tsbuildinfo
+apps/desktop/dist/
+apps/web/out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+htmlcov/
+playwright-report/
+test-results/
+
+# Environment & local runtime data
+.env
+.env.local
+.env.*.local
+local-data/*
+!local-data/.gitkeep
+!local-data/README.md
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs
+*.log
+logs/
+npm-debug.log*

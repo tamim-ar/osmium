@@ -1,0 +1,39 @@
+{
+  "name": "osmium",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OSMIUM is an open-source Developer & QA Operations Platform that brings project management, repositories, Git synchronization, QA management, test automation, monitoring, analytics, and AI-powered engineering assistance into one unified workspace.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:ts": "turbo run dev --parallel --filter=@nexora/api --filter=@nexora/web",
+    "dev:desktop": "pnpm --filter @nexora/desktop dev",
+    "dev:engine": "node scripts/engine.mjs dev",
+    "build": "turbo run build",
+    "build:desktop": "pnpm --filter @nexora/desktop build && pnpm --filter @nexora/desktop package:dir",
+    "start:api": "pnpm --filter @nexora/api start:prod",
+    "start:web": "pnpm --filter @nexora/web start",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "test:python": "node scripts/engine.mjs test",
+    "test:all": "pnpm test && pnpm test:python",
+    "doctor": "node scripts/doctor.mjs",
+    "clean": "turbo run clean && node scripts/clean.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "24.10.1",
+    "eslint": "9.39.5",
+    "prettier": "3.10.3",
+    "turbo": "2.11.17",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.48.1",
+    "vitest": "4.1.12"
+  }
+}

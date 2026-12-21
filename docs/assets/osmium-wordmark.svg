@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="280" height="64" role="img" aria-label="OSMIUM">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+  <path d="M32 14c-9.941 0-18 8.059-18 18s8.059 18 18 18 18-8.059 18-18S41.941 14 32 14zm0 8.5c5.247 0 9.5 4.253 9.5 9.5s-4.253 9.5-9.5 9.5-9.5-4.253-9.5-9.5 4.253-9.5 9.5-9.5z" fill="#3b82f6"/>
+  <path d="M44.728 19.272l-6.01 6.01" stroke="#0f172a" stroke-width="3.5" stroke-linecap="square"/>
+  <circle cx="44" cy="20" r="3" fill="#60a5fa"/>
+  <text x="80" y="38" fill="#0f172a" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="28" font-weight="700" letter-spacing="4">OSMIUM</text>
+  <text x="81" y="53" fill="#64748b" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="9.5" font-weight="500" letter-spacing="0.4">Your Entire Engineering Ecosystem.</text>
+</svg>

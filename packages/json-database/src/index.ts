@@ -1,0 +1,10 @@
+export { OsmiumDatabase, DbTransaction, TxCollection, TxDocument } from './database';
+export { RecordCollection, DocumentStore } from './collections';
+export type { ReplaceAllOptions } from './collections';
+export { DatabaseError, isDatabaseError } from './errors';
+export type { DatabaseErrorCode } from './errors';
+export { BackupManager, DEFAULT_BACKUP_POLICY, createChecksumTag } from './backup';
+export { atomicWriteFile, sha256Hex, writeTempFile, readTextIfExists, statIfExists, pathExists, safeUnlink, listDirSafe } from './atomic';
+export { AsyncMutex, acquireFileLock } from './lock';
+export type { LockHandle, FileLockOptions } from './lock';
+export * from './types';
