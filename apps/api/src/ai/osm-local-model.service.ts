@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
-  ActivityEvent,
+  Activity,
   AutomationJob,
   Defect,
   Environment,
@@ -72,7 +72,7 @@ interface SystemSnapshot {
   defects: Defect[];
   environments: Environment[];
   jobs: AutomationJob[];
-  activity: ActivityEvent[];
+  activity: Activity[];
 }
 
 export interface OsmAnswerResult {
@@ -174,7 +174,7 @@ export class OsmLocalModelService {
         this.database.collection<Defect>('defects').list().catch(() => []),
         this.database.collection<Environment>('environments').list().catch(() => []),
         this.database.collection<AutomationJob>('jobs').list().catch(() => []),
-        this.database.collection<ActivityEvent>('activity').list().catch(() => []),
+        this.database.collection<Activity>('activity').list().catch(() => []),
       ]);
     return {
       projects,
@@ -186,7 +186,7 @@ export class OsmLocalModelService {
       defects,
       environments,
       jobs,
-      activity: activity.sort(byNewest((a) => a.timestamp)).slice(0, 15),
+      activity: activity.sort(byNewest((a) => a.createdAt)).slice(0, 15),
     };
   }
 
@@ -260,7 +260,7 @@ export class OsmLocalModelService {
       lines.push(`- **Automation Jobs:** ${snap.jobs.length} total (${running} queued/running)`);
     }
     if (intentAll || /\b(activity|recent|latest|history|log|changed|today)\b/.test(queryLower)) {
-      const recent = snap.activity.slice(0, 5).map((a) => `  - ${a.summary} (${new Date(a.timestamp).toLocaleString()})`);
+      const recent = snap.activity.slice(0, 5).map((a) => `  - ${a.summary} (${new Date(a.createdAt).toLocaleString()})`);
       if (recent.length > 0) lines.push(`- **Recent Activity:**\n${recent.join('\n')}`);
     }
 

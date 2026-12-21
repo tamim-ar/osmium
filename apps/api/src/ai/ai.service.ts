@@ -4,7 +4,6 @@ import {
   AiChatInputSchema,
   ConversationCreateInputSchema,
   ConversationUpdateInputSchema,
-  EMBEDDED_MODEL_FALLBACKS,
   OSM_MODEL_ID,
   type AiChatInput,
   type AiContextInfo,
@@ -33,7 +32,44 @@ import { buildSystemPrompt } from './ai-prompts';
 import { OsmLocalModelService } from './osm-local-model.service';
 
 export const GROQ_KEY_SECRET = 'groq.apiKey';
+export const AI_KEYS_SECRET = 'ai.apiKeys';
 export const DEFAULT_GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
+
+interface StoredApiKey {
+  id: string;
+  label: string;
+  baseUrl: string;
+  apiKey: string;
+  models: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicApiKey {
+  id: string;
+  label: string;
+  baseUrl: string;
+  maskedKey: string;
+  models: string[];
+  modelCount: number;
+  source: 'secret-store' | 'environment';
+  createdAt: string;
+  updatedAt: string;
+}
+
+function maskApiKey(key: string): string {
+  const trimmed = key.trim();
+  if (trimmed.length <= 8) return '••••••••';
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+function inferProviderFromKey(apiKey: string, defaultBaseUrl: string): { label: string; baseUrl: string } {
+  const k = apiKey.trim();
+  if (k.startsWith('gsk_')) return { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' };
+  if (k.startsWith('sk-or-')) return { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' };
+  if (k.startsWith('sk-')) return { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' };
+  return { label: 'API Provider', baseUrl: defaultBaseUrl };
+}
 
 const MAX_STORED_MESSAGES = 500;
 const MAX_HISTORY_MESSAGES = 24;
@@ -67,8 +103,69 @@ export class AiService {
     return (this.runtime.env.OSMIUM_GROQ_API_URL || DEFAULT_GROQ_BASE_URL).replace(/\/+$/, '');
   }
 
+  private async readStoredKeys(): Promise<StoredApiKey[]> {
+    try {
+      const raw = await this.secrets.get(AI_KEYS_SECRET);
+      if (!raw || !raw.trim()) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is StoredApiKey =>
+          Boolean(item) &&
+          typeof (item as StoredApiKey).id === 'string' &&
+          typeof (item as StoredApiKey).apiKey === 'string' &&
+          (item as StoredApiKey).apiKey.trim().length > 0 &&
+          typeof (item as StoredApiKey).baseUrl === 'string' &&
+          Array.isArray((item as StoredApiKey).models),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeStoredKeys(keys: StoredApiKey[]): Promise<void> {
+    await this.secrets.set(AI_KEYS_SECRET, JSON.stringify(keys));
+  }
+
+  private toPublicKey(entry: StoredApiKey, source: 'secret-store' | 'environment' = 'secret-store'): PublicApiKey {
+    return {
+      id: entry.id,
+      label: entry.label,
+      baseUrl: entry.baseUrl,
+      maskedKey: maskApiKey(entry.apiKey),
+      models: entry.models,
+      modelCount: entry.models.length,
+      source,
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+    };
+  }
+
+  private mergeModelsFromKeys(keys: StoredApiKey[]): string[] {
+    const seen = new Set<string>([OSM_MODEL_ID]);
+    const result: string[] = [OSM_MODEL_ID];
+    for (const entry of keys) {
+      for (const m of entry.models) {
+        const id = m.trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        result.push(id);
+      }
+    }
+    return result;
+  }
+
+  private async syncSettingsModels(keys: StoredApiKey[]): Promise<void> {
+    const models = this.mergeModelsFromKeys(keys);
+    const current = await this.settings.get();
+    const defaultModel = models.includes(current.ai.defaultModel) ? current.ai.defaultModel : OSM_MODEL_ID;
+    await this.settings.update({ ai: { models, defaultModel } });
+  }
+
   /** Resolve the Groq API key: OS credential store first, then GROQ_API_KEY from the environment. */
   async resolveKey(): Promise<{ key: string | null; source: 'secret-store' | 'environment' | 'none' }> {
+    const keys = await this.readStoredKeys();
+    if (keys.length > 0) return { key: keys[0]!.apiKey.trim(), source: 'secret-store' };
     let stored: string | null = null;
     try {
       stored = await this.secrets.get(GROQ_KEY_SECRET);
@@ -81,17 +178,62 @@ export class AiService {
     return { key: null, source: 'none' };
   }
 
+  /** Resolve the API key + baseUrl to use for a specific model. */
+  async resolveKeyForModel(model: string): Promise<{ key: string | null; baseUrl: string; source: 'secret-store' | 'environment' | 'none' }> {
+    const keys = await this.readStoredKeys();
+    const matched = keys.find((entry) => entry.models.includes(model));
+    if (matched) return { key: matched.apiKey.trim(), baseUrl: matched.baseUrl.replace(/\/+$/, ''), source: 'secret-store' };
+    if (keys.length > 0) return { key: keys[0]!.apiKey.trim(), baseUrl: keys[0]!.baseUrl.replace(/\/+$/, ''), source: 'secret-store' };
+    const fallback = await this.resolveKey();
+    return { key: fallback.key, baseUrl: this.baseUrl(), source: fallback.source };
+  }
+
+  async listKeys(): Promise<PublicApiKey[]> {
+    const stored = await this.readStoredKeys();
+    const result = stored.map((entry) => this.toPublicKey(entry, 'secret-store'));
+    if (result.length === 0) {
+      const legacy = await this.resolveKey();
+      if (legacy.key) {
+        const settings = await this.settings.get();
+        const models = settings.ai.models.filter((m) => m !== OSM_MODEL_ID);
+        result.push({
+          id: 'legacy',
+          label: legacy.source === 'environment' ? 'Environment Key' : 'Default Key',
+          baseUrl: this.baseUrl(),
+          maskedKey: maskApiKey(legacy.key),
+          models,
+          modelCount: models.length,
+          source: legacy.source === 'environment' ? 'environment' : 'secret-store',
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+        });
+      }
+    }
+    return result;
+  }
+
   async status(): Promise<AiStatus> {
-    const [settings, keyInfo, backend] = await Promise.all([this.settings.get(), this.resolveKey(), this.secrets.backendInfo()]);
-    const fallbackModels = [...EMBEDDED_MODEL_FALLBACKS];
-    const configuredModels = settings.ai.models.length > 0 ? settings.ai.models : fallbackModels;
-    const models = configuredModels.includes(OSM_MODEL_ID) ? configuredModels : [OSM_MODEL_ID, ...configuredModels];
-    const defaultModel = keyInfo.key !== null ? settings.ai.defaultModel || OSM_MODEL_ID : settings.ai.defaultModel || OSM_MODEL_ID;
+    const [settings, storedKeys, legacyKey, backend] = await Promise.all([
+      this.settings.get(),
+      this.readStoredKeys(),
+      this.resolveKey(),
+      this.secrets.backendInfo(),
+    ]);
+    const hasKeys = storedKeys.length > 0 || legacyKey.key !== null;
+    // Show ONLY OSM 1.0 (Local) plus real models discovered from the user's configured API key(s).
+    const models =
+      storedKeys.length > 0
+        ? this.mergeModelsFromKeys(storedKeys)
+        : legacyKey.key !== null
+          ? [OSM_MODEL_ID, ...settings.ai.models.filter((m) => m !== OSM_MODEL_ID)]
+          : [OSM_MODEL_ID];
+    const requestedDefault = settings.ai.defaultModel || OSM_MODEL_ID;
+    const defaultModel = models.includes(requestedDefault) ? requestedDefault : OSM_MODEL_ID;
     return {
       provider: 'groq',
       configured: true,
-      source: keyInfo.source,
-      defaultModel: models.includes(defaultModel) ? defaultModel : OSM_MODEL_ID,
+      source: hasKeys ? (storedKeys.length > 0 ? 'secret-store' : legacyKey.source) : 'none',
+      defaultModel,
       models,
       baseUrl: this.baseUrl(),
       secretStoreBackend: backend.name,
@@ -99,8 +241,8 @@ export class AiService {
   }
 
   /** Fetch available model IDs from the OpenAI-compatible `/models` endpoint. */
-  private async fetchAvailableModels(apiKey: string): Promise<string[]> {
-    const url = `${this.baseUrl()}/models`;
+  private async fetchAvailableModels(apiKey: string, baseUrl: string): Promise<string[]> {
+    const url = `${baseUrl.replace(/\/+$/, '')}/models`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10_000);
     try {
@@ -130,41 +272,112 @@ export class AiService {
     }
   }
 
-  private async syncModelsFromApi(apiKey: string): Promise<void> {
-    const discovered = await this.fetchAvailableModels(apiKey);
-    if (discovered.length === 0) return;
-    const current = await this.settings.get();
-    const defaultModel = discovered.includes(current.ai.defaultModel) ? current.ai.defaultModel : discovered[0]!;
-    await this.settings.update({ ai: { models: discovered, defaultModel } });
-  }
-
-  async refreshModels(): Promise<AiStatus> {
-    const keyInfo = await this.resolveKey();
-    if (!keyInfo.key) {
-      throw new AppError('Add an AI API key before refreshing models.', { code: ErrorCodes.AI_NOT_CONFIGURED, status: 400 });
-    }
-    await this.syncModelsFromApi(keyInfo.key);
-    return this.status();
-  }
-
-  async setApiKey(rawKey: string): Promise<AiStatus> {
-    const key = rawKey.trim();
+  async addKey(input: { label?: string; apiKey: string; baseUrl?: string }): Promise<{ key: PublicApiKey; status: AiStatus }> {
+    const key = input.apiKey.trim();
     if (key.length < 10 || key.length > 500 || /\s/.test(key)) {
       throw AppError.validation('Enter a valid API key (10–500 characters, no whitespace).');
     }
-    await this.secrets.set(GROQ_KEY_SECRET, key);
-    await this.syncModelsFromApi(key);
+    const inferred = inferProviderFromKey(key, this.baseUrl());
+    const baseUrl = (input.baseUrl?.trim() || inferred.baseUrl).replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(baseUrl)) {
+      throw AppError.validation('Base URL must start with http:// or https://');
+    }
+    const label = input.label?.trim() || inferred.label;
+    const discovered = await this.fetchAvailableModels(key, baseUrl);
+    const now = nowIso();
+    const keys = await this.readStoredKeys();
+    const entry: StoredApiKey = {
+      id: newId('key'),
+      label,
+      baseUrl,
+      apiKey: key,
+      models: discovered,
+      createdAt: now,
+      updatedAt: now,
+    };
+    keys.push(entry);
+    await this.writeStoredKeys(keys);
+    await this.syncSettingsModels(keys);
     await this.activity.record({
       type: 'ai.key_set',
       entityType: 'ai',
-      entityId: 'groq',
-      summary: 'Stored the AI API key in the OS credential store',
+      entityId: entry.id,
+      summary: `Added AI API key '${label}' (${discovered.length} model(s) loaded)`,
+    });
+    return { key: this.toPublicKey(entry, 'secret-store'), status: await this.status() };
+  }
+
+  async refreshKeyModels(id: string): Promise<{ key: PublicApiKey; status: AiStatus }> {
+    if (id === 'legacy') {
+      const status = await this.refreshModels();
+      const keys = await this.listKeys();
+      const key = keys.find((k) => k.id === 'legacy');
+      if (!key) throw AppError.notFound('API key', id);
+      return { key, status };
+    }
+    const keys = await this.readStoredKeys();
+    const idx = keys.findIndex((k) => k.id === id);
+    if (idx === -1) throw AppError.notFound('API key', id);
+    const entry = keys[idx]!;
+    const discovered = await this.fetchAvailableModels(entry.apiKey, entry.baseUrl);
+    entry.models = discovered;
+    entry.updatedAt = nowIso();
+    keys[idx] = entry;
+    await this.writeStoredKeys(keys);
+    await this.syncSettingsModels(keys);
+    return { key: this.toPublicKey(entry, 'secret-store'), status: await this.status() };
+  }
+
+  async deleteKey(id: string): Promise<AiStatus> {
+    if (id === 'legacy') return this.removeApiKey();
+    const keys = await this.readStoredKeys();
+    const next = keys.filter((k) => k.id !== id);
+    if (next.length === keys.length) throw AppError.notFound('API key', id);
+    await this.writeStoredKeys(next);
+    await this.syncSettingsModels(next);
+    await this.activity.record({
+      type: 'ai.key_removed',
+      entityType: 'ai',
+      entityId: id,
+      summary: 'Removed a stored AI API key from the credential store',
     });
     return this.status();
   }
 
+  async refreshModels(): Promise<AiStatus> {
+    const keys = await this.readStoredKeys();
+    if (keys.length > 0) {
+      const now = nowIso();
+      for (const entry of keys) {
+        const discovered = await this.fetchAvailableModels(entry.apiKey, entry.baseUrl);
+        entry.models = discovered;
+        entry.updatedAt = now;
+      }
+      await this.writeStoredKeys(keys);
+      await this.syncSettingsModels(keys);
+      return this.status();
+    }
+    const keyInfo = await this.resolveKey();
+    if (!keyInfo.key) {
+      throw new AppError('Add an AI API key before refreshing models.', { code: ErrorCodes.AI_NOT_CONFIGURED, status: 400 });
+    }
+    const discovered = await this.fetchAvailableModels(keyInfo.key, this.baseUrl());
+    const models = [OSM_MODEL_ID, ...discovered];
+    const current = await this.settings.get();
+    const defaultModel = models.includes(current.ai.defaultModel) ? current.ai.defaultModel : OSM_MODEL_ID;
+    await this.settings.update({ ai: { models, defaultModel } });
+    return this.status();
+  }
+
+  async setApiKey(rawKey: string): Promise<AiStatus> {
+    const { status } = await this.addKey({ apiKey: rawKey });
+    return status;
+  }
+
   async removeApiKey(): Promise<AiStatus> {
     const deleted = await this.secrets.delete(GROQ_KEY_SECRET);
+    await this.secrets.delete(AI_KEYS_SECRET).catch(() => false);
+    await this.syncSettingsModels([]);
     await this.activity.record({
       type: 'ai.key_removed',
       entityType: 'ai',
@@ -340,7 +553,9 @@ export class AiService {
     const task: AiTask = parsed.task ?? 'chat';
     const isLocalOsm = model === OSM_MODEL_ID;
 
-    const keyInfo = isLocalOsm ? { key: null, source: 'none' as const } : await this.resolveKey();
+    const keyInfo = isLocalOsm
+      ? { key: null, baseUrl: this.baseUrl(), source: 'none' as const }
+      : await this.resolveKeyForModel(model);
     if (!isLocalOsm && !keyInfo.key) {
       throw new AppError(
         'No external API key is configured. Add an API key on the AI page or switch the model to OSM 1.0 (Local).',
@@ -468,7 +683,7 @@ export class AiService {
           .streamChat(
             {
               apiKey: keyInfo.key,
-              baseUrl: this.baseUrl(),
+              baseUrl: keyInfo.baseUrl,
               model,
               messages: providerMessages,
               temperature: settings.ai.temperature,

@@ -23,6 +23,11 @@ import { OsmLocalModelService } from './osm-local-model.service';
 const ApiKeySchema = z.object({
   apiKey: z.string().trim().min(10, 'The API key looks too short').max(500),
 });
+const AddApiKeySchema = z.object({
+  label: z.string().trim().max(80).optional(),
+  apiKey: z.string().trim().min(10, 'The API key looks too short').max(500),
+  baseUrl: z.string().trim().max(300).optional(),
+});
 const CreateConversationBodySchema = ConversationCreateInputSchema.default({});
 const UpdateConversationBodySchema = ConversationUpdateInputSchema.refine((value) => Object.keys(value).length > 0, {
   message: 'Provide at least one field to update',
@@ -43,6 +48,26 @@ export class AiController {
   @Put('key')
   setKey(@Body(new ZodPipe(ApiKeySchema, 'Invalid API key')) body: { apiKey: string }) {
     return this.ai.setApiKey(body.apiKey);
+  }
+
+  @Get('keys')
+  listKeys() {
+    return this.ai.listKeys();
+  }
+
+  @Post('keys')
+  addKey(@Body(new ZodPipe(AddApiKeySchema, 'Invalid API key')) body: { label?: string; apiKey: string; baseUrl?: string }) {
+    return this.ai.addKey(body);
+  }
+
+  @Post('keys/:id/refresh')
+  refreshKey(@Param('id') id: string) {
+    return this.ai.refreshKeyModels(id);
+  }
+
+  @Delete('keys/:id')
+  deleteKey(@Param('id') id: string) {
+    return this.ai.deleteKey(id);
   }
 
   @Post('models/refresh')

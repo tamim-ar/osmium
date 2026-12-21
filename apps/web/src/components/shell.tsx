@@ -60,8 +60,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const dbOk = health.data?.database?.ok ?? false;
   const engineOk = health.data?.engine?.status === 'ok';
 
+  const isFullBleed = pathname === '/ai';
+
   return (
-    <div className="flex min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <div className={`flex bg-[var(--bg)] text-[var(--text)] ${isFullBleed ? 'h-screen overflow-hidden' : 'min-h-screen'}`}>
       <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)]">
         <div className="flex h-14 items-center gap-2.5 border-b border-[var(--border)] px-4">
           <OsmiumLogo size={28} />
@@ -110,7 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
         </header>
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
+        <main className={isFullBleed ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex-1 overflow-y-auto p-6'}>{children}</main>
       </div>
     </div>
   );
