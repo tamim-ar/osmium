@@ -1,5 +1,5 @@
 import { Controller, Get, Inject } from '@nestjs/common';
-import type { HealthResponse } from '@nexora/types';
+import type { HealthResponse } from '@osmium/types';
 import { DatabaseService } from '../database/database.module';
 import { EngineClientService } from '../engine/engine.client';
 import { RUNTIME_CONFIG, type RuntimeConfig } from '../runtime/runtime.config';

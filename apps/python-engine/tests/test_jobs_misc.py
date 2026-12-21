@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from nexora_engine.config import Settings
-from nexora_engine.jobs.manager import Job, JobLog
-from nexora_engine.util import utc_now
+from osmium_engine.config import Settings
+from osmium_engine.jobs.manager import Job, JobLog
+from osmium_engine.util import utc_now
 
 from tests.conftest import make_settings
 
@@ -574,7 +574,7 @@ async def test_worker_pool_runs_jobs_in_parallel_and_queues_excess(engine_with, 
 
 
 async def test_unexpected_executor_crash_becomes_error_job(engine, wait_job, monkeypatch) -> None:
-    import nexora_engine.jobs.manager as manager_module
+    import osmium_engine.jobs.manager as manager_module
 
     original = manager_module.run_job
 

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { CollectionDefinition } from '@nexora/json-database';
-import { resolveEngineUrl } from '@nexora/config';
+import type { CollectionDefinition } from '@osmium/json-database';
+import { resolveDefaultRepositoriesDir, resolveEngineUrl } from '@osmium/config';
 import {
   ActivitySchema,
   ApiCollectionSchema,
@@ -28,7 +28,7 @@ import {
   TestRunSchema,
   TestSuiteSchema,
   type Settings,
-} from '@nexora/types';
+} from '@osmium/types';
 
 /** Glob patterns excluded from AI context by default (secrets, dependencies, build output). */
 export const DEFAULT_AI_CONTEXT_EXCLUSIONS = [
@@ -67,6 +67,7 @@ export function createDefaultSettings(env: NodeJS.ProcessEnv = process.env): Set
       redactionEnabled: true,
     },
     github: { clientId: '' },
+    repositories: { defaultRoot: resolveDefaultRepositoriesDir(env) },
     engine: { url: resolveEngineUrl(env), requestTimeoutMs: 15000 },
     database: { backupRetention: 10, minBackupIntervalMs: 60_000 },
     monitoring: { schedulerEnabled: true, tickSeconds: 30, retentionChecksPerEnvironment: 500 },

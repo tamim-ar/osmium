@@ -10,7 +10,7 @@ import {
   type DeviceHeartbeatInput,
   type DeviceRegisterInput,
   type DeviceRenameInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { RateLimit } from '../common/rate-limit.guard';

@@ -50,7 +50,7 @@ def find_repo_root(start: Path | None = None) -> Path:
     for candidate in (here, *here.parents):
         if (candidate / "package.json").is_file() and (candidate / "apps").is_dir():
             return candidate
-    # nexora_engine/config.py -> apps/python-engine/nexora_engine -> repo root
+    # osmium_engine/config.py -> apps/python-engine/osmium_engine -> repo root
     try:
         return Path(__file__).resolve().parents[3]
     except IndexError:  # pragma: no cover - defensive

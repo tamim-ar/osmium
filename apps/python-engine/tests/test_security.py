@@ -9,15 +9,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from nexora_engine.config import (
+from osmium_engine.config import (
     Settings,
     default_data_dir,
     find_repo_root,
     parse_dotenv,
 )
-from nexora_engine.errors import EngineError
-from nexora_engine.main import create_app
-from nexora_engine.security import (
+from osmium_engine.errors import EngineError
+from osmium_engine.main import create_app
+from osmium_engine.security import (
     BodySizeLimitMiddleware,
     assert_allowed_repo_path,
     content_length_exceeds,

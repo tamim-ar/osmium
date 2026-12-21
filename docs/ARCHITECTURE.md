@@ -21,7 +21,7 @@ osmium/ (workspace folder: osmium)
 └── docs/                # Architecture, API, DB, security, roadmap, progress docs
 ```
 
-> **Backward compatibility**: Internal workspace scopes (`@nexora/*`), Python package (`nexora_engine`), environment variables (`OSMIUM_*`), and OS credential service keys (`osmium`) are intentionally kept stable so existing user data, `.env` configs, and DPAPI/Keychain secrets continue working without disruption.
+> **Backward compatibility**: Internal workspace scopes (`@osmium/*`), Python package (`osmium_engine`), environment variables (`OSMIUM_*`), and OS credential service keys (`osmium`) are intentionally kept stable so existing user data, `.env` configs, and DPAPI/Keychain secrets continue working without disruption.
 
 ## Runtime Topology
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { AppError, ErrorCodes } from '@nexora/shared';
-import { DatabaseError, isDatabaseError } from '@nexora/json-database';
+import { AppError, ErrorCodes } from '@osmium/shared';
+import { DatabaseError, isDatabaseError } from '@osmium/json-database';
 
 /** Convert a Zod error into a compact list of `{ path, message }` entries. */
 export function zodIssues(error: z.ZodError): Array<{ path: string; message: string; code?: string }> {

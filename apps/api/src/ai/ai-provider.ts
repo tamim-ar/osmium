@@ -1,4 +1,4 @@
-import { AppError, ErrorCodes } from '@nexora/shared';
+import { AppError, ErrorCodes } from '@osmium/shared';
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant';

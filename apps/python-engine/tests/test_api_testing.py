@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from nexora_engine.api_testing.assertions import HttpObservation, evaluate_assertions
-from nexora_engine.api_testing.jsonpath_lite import resolve_path
-from nexora_engine.models import AssertionSpec
+from osmium_engine.api_testing.assertions import HttpObservation, evaluate_assertions
+from osmium_engine.api_testing.jsonpath_lite import resolve_path
+from osmium_engine.models import AssertionSpec
 
 from tests.conftest import JSON_DOCUMENT
 

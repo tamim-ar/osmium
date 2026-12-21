@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { ActivityService, NotificationsService } from './activity.module';
 import { parseConfirmFlag } from '../common/zod';
-import { AppError } from '@nexora/shared';
+import { AppError } from '@osmium/shared';
 
 function toInt(value: string | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined || value === '') return fallback;

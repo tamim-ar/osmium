@@ -15,8 +15,8 @@ import {
   type TestRun,
   type TraceabilityMatrix,
   type TraceabilityRequirementRow,
-} from '@nexora/types';
-import { AppError } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { round } from '../common/helpers';
 import { defectTrendPoints } from '../defects/defect-trend';

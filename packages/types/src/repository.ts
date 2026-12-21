@@ -296,6 +296,10 @@ export type SyncExecuteInput = z.infer<typeof SyncExecuteInputSchema>;
 export const PullAllInputSchema = z.object({
   /** Explicit confirmation to execute fast-forward pulls across all mapped repositories. */
   confirm: z.boolean().optional(),
+  /** Check the connected GitHub account for newly created repositories not yet imported. */
+  syncGithubImports: z.boolean().optional(),
+  /** Find existing local clones or clone missing GitHub repositories before pulling updates. */
+  cloneMissing: z.boolean().optional(),
 });
 export type PullAllInput = z.infer<typeof PullAllInputSchema>;
 
@@ -317,11 +321,15 @@ export type PullAllItemResult = z.infer<typeof PullAllItemResultSchema>;
 export const PullAllResultSchema = z.object({
   total: z.number().int().nonnegative(),
   mapped: z.number().int().nonnegative(),
+  importedNew: z.number().int().nonnegative().default(0),
+  clonedMissing: z.number().int().nonnegative().default(0),
+  mappedExisting: z.number().int().nonnegative().default(0),
   pulled: z.number().int().nonnegative(),
   upToDate: z.number().int().nonnegative(),
   blocked: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   skipped: z.number().int().nonnegative(),
+  warnings: z.array(z.string()).default([]),
   results: z.array(PullAllItemResultSchema),
   finishedAt: IsoTimestampSchema,
 });
@@ -347,7 +355,7 @@ export const SyncRecordSchema = z.object({
   repositoryId: IdSchema,
   repositoryName: z.string(),
   deviceId: IdSchema.nullable().default(null),
-  action: z.enum(['fetch', 'pull', 'push', 'sync', 'map', 'unmap']),
+  action: z.enum(['fetch', 'pull', 'push', 'sync', 'map', 'unmap', 'clone']),
   status: z.enum(['success', 'failed', 'blocked', 'confirmation_required']),
   summary: z.string(),
   detail: z.string().nullable().default(null),
@@ -358,6 +366,47 @@ export const SyncRecordSchema = z.object({
   createdAt: IsoTimestampSchema,
 });
 export type SyncRecord = z.infer<typeof SyncRecordSchema>;
+
+/* -------------------------------- Clone / IDE ------------------------------- */
+
+export const CloneInputSchema = z.object({
+  targetDir: z.string().trim().min(1).max(1024).optional(),
+  reuseExisting: z.boolean().optional(),
+});
+export type CloneInput = z.infer<typeof CloneInputSchema>;
+
+export const CloneAllInputSchema = z.object({
+  targetDir: z.string().trim().min(1).max(1024).optional(),
+  reuseExisting: z.boolean().optional(),
+});
+export type CloneAllInput = z.infer<typeof CloneAllInputSchema>;
+
+export const CloneItemStatusSchema = z.enum(['cloned', 'mapped_existing', 'already_mapped', 'failed', 'skipped']);
+export type CloneItemStatus = z.infer<typeof CloneItemStatusSchema>;
+
+export const CloneItemResultSchema = z.object({
+  repositoryId: IdSchema,
+  repositoryName: z.string(),
+  githubFullName: z.string().nullable(),
+  localPath: z.string().nullable(),
+  status: CloneItemStatusSchema,
+  summary: z.string(),
+  detail: z.string().nullable(),
+});
+export type CloneItemResult = z.infer<typeof CloneItemResultSchema>;
+
+export const CloneAllResultSchema = z.object({
+  root: z.string(),
+  total: z.number().int().nonnegative(),
+  cloned: z.number().int().nonnegative(),
+  mappedExisting: z.number().int().nonnegative(),
+  alreadyMapped: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  results: z.array(CloneItemResultSchema),
+  finishedAt: IsoTimestampSchema,
+});
+export type CloneAllResult = z.infer<typeof CloneAllResultSchema>;
 
 /* ------------------------------ Discovery types ----------------------------- */
 

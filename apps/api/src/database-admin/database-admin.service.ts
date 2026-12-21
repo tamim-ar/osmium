@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { BackupBundle, BackupInfo, BackupRestoreResult, DatabaseDiagnostics, ImportReport, IntegrityReport } from '@nexora/json-database';
-import type { Settings } from '@nexora/types';
-import { AppError, nowIso } from '@nexora/shared';
+import type { BackupBundle, BackupInfo, BackupRestoreResult, DatabaseDiagnostics, ImportReport, IntegrityReport } from '@osmium/json-database';
+import type { Settings } from '@osmium/types';
+import { AppError, nowIso } from '@osmium/shared';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService, NotificationsService } from '../activity/activity.module';

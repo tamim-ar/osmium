@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import { resolveApiUrl, resolveEngineUrl } from '@nexora/config';
+import { resolveApiUrl, resolveEngineUrl } from '@osmium/config';
 import { discoverLocalRepositories } from './repo-discovery';
 
 const WEB_URL = process.env.OSMIUM_WEB_URL || 'http://127.0.0.1:3000';

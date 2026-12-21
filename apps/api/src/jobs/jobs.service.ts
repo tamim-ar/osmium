@@ -27,8 +27,8 @@ import {
   type PytestJobConfig,
   type Repository,
   type Settings,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage, isSensitiveKey, newId, nowIso, redactSecrets, truncate } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage, isSensitiveKey, newId, nowIso, redactSecrets, truncate } from '@osmium/shared';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService, NotificationsService } from '../activity/activity.module';

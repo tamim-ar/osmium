@@ -34,7 +34,7 @@ import {
   type TestSuiteCasesInput,
   type TestSuiteCreateInput,
   type TestSuiteUpdateInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { RequirementsService } from './requirements.service';

@@ -17,8 +17,8 @@ import {
   type TestPlan,
   type TestRun,
   type TestSuite,
-} from '@nexora/types';
-import { AppError, ErrorCodes, newId, nowIso } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, newId, nowIso } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService } from '../activity/activity.module';
 import { parseOrThrow, requireConfirm } from '../common/zod';

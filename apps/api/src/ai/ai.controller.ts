@@ -12,7 +12,7 @@ import {
   type ConversationUpdateInput,
   type OsmFeedbackInput,
   type OsmMemoryCreateInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { normalizeError, parseConfirmFlag } from '../common/zod';
 import { RateLimit } from '../common/rate-limit.guard';

@@ -1,10 +1,10 @@
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { GithubPatConnectInputSchema, type GithubPatConnectInput } from '@nexora/types';
+import { GithubPatConnectInputSchema, type GithubPatConnectInput } from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { GithubService } from './github.service';
-import { AppError } from '@nexora/shared';
+import { AppError } from '@osmium/shared';
 import { ActivityService } from '../activity/activity.module';
 
 const ConfirmSchema = z.object({ confirm: z.boolean().optional() }).optional();

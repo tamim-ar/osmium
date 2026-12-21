@@ -1,4 +1,4 @@
-import { AI_TASK_LABELS, type AiTask } from '@nexora/types';
+import { AI_TASK_LABELS, type AiTask } from '@osmium/types';
 
 const BASE_SYSTEM_PROMPT = [
   'You are OSMIUM AI, an expert software engineer and QA assistant embedded in a local-first developer workspace.',

@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { IdSchema, type AiFileContext, type AiContextInfo, type Repository, type Settings } from '@nexora/types';
-import { AppError, ErrorCodes, redactSecrets } from '@nexora/shared';
+import { IdSchema, type AiFileContext, type AiContextInfo, type Repository, type Settings } from '@osmium/types';
+import { AppError, ErrorCodes, redactSecrets } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { isSafeRelativePath, matchesAnyGlob, resolveInside } from '../common/helpers';
 

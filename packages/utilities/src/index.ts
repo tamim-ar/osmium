@@ -1,5 +1,5 @@
 /**
- * `@nexora/utilities` — browser-safe developer & QA utilities.
+ * `@osmium/utilities` — browser-safe developer & QA utilities.
  * Every module is pure TypeScript with no Node.js imports or Node globals, so the
  * package can be bundled into the Next.js web app as well as used on the server.
  */

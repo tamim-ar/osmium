@@ -1,14 +1,18 @@
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
+import path from 'node:path';
+import { resolveDefaultRepositoriesDir } from '@osmium/config';
 import {
   SettingsSchema,
   SettingsUpdateInputSchema,
   type IntegrationsDoc,
   type PublicSettings,
+  type Repository,
   type Settings,
   type SettingsUpdateInput,
-} from '@nexora/types';
-import { AppError, ErrorCodes } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { createDefaultSettings } from '../database/defaults';
 import { RUNTIME_CONFIG, type RuntimeConfig } from '../runtime/runtime.config';
@@ -52,7 +56,12 @@ export class SettingsService {
 
   /** Full internal settings document (includes the install-internal pairing salt). */
   async get(): Promise<Settings> {
-    return this.database.document<Settings>('settings').get();
+    const settings = await this.database.document<Settings>('settings').get();
+    const defaultRoot = settings.repositories?.defaultRoot?.trim() || resolveDefaultRepositoriesDir(this.runtime.env);
+    return {
+      ...settings,
+      repositories: { ...settings.repositories, defaultRoot },
+    };
   }
 
   /** Settings safe to return over HTTP (pairing salt removed). */
@@ -71,6 +80,7 @@ export class SettingsService {
       ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
       ai: { ...current.ai, ...(patch.ai ?? {}) },
       github: { ...current.github, ...(patch.github ?? {}) },
+      repositories: { ...current.repositories, ...(patch.repositories ?? {}) },
       engine: { ...current.engine, ...(patch.engine ?? {}) },
       database: { ...current.database, ...(patch.database ?? {}) },
       monitoring: { ...current.monitoring, ...(patch.monitoring ?? {}) },
@@ -89,9 +99,26 @@ export class SettingsService {
       }
       merged.engine.url = merged.engine.url.replace(/\/+$/, '');
     }
+    const previousReposRoot = current.repositories?.defaultRoot?.trim() || resolveDefaultRepositoriesDir(this.runtime.env);
+    if (patch.repositories?.defaultRoot !== undefined) {
+      const raw = patch.repositories.defaultRoot.trim();
+      if (!raw) {
+        merged.repositories.defaultRoot = resolveDefaultRepositoriesDir(this.runtime.env);
+      } else {
+        const base = this.runtime.env.OSMIUM_ENV_DIR || this.runtime.env.OSMIUM_ROOT || process.cwd();
+        merged.repositories.defaultRoot = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(base, raw);
+      }
+    }
     const validated = parseOrThrow(SettingsSchema, merged, 'Invalid settings');
     await this.database.document<Settings>('settings').set(validated);
     this.database.applyBackupPolicy(validated);
+
+    // If the default repositories root changed, safely relocate/remap mapped repos inside the old root.
+    const nextReposRoot = validated.repositories.defaultRoot;
+    const norm = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+    if (patch.repositories?.defaultRoot !== undefined && norm(previousReposRoot) !== norm(nextReposRoot)) {
+      await this.relocateRepositories(previousReposRoot, nextReposRoot);
+    }
     const changed = Object.keys(patch).filter((key) => key !== undefined);
     if (changed.length > 0) {
       await this.activity.record({
@@ -102,6 +129,89 @@ export class SettingsService {
       });
     }
     return this.getPublic();
+  }
+
+  /** Move or remap repositories from `oldRoot` into `newRoot` without overwriting existing folders or moving OSMIUM itself. */
+  private async relocateRepositories(oldRoot: string, newRoot: string): Promise<void> {
+    const resolvedOld = path.resolve(oldRoot);
+    const resolvedNew = path.resolve(newRoot);
+    const osmiumRoot = path.resolve(this.runtime.env.OSMIUM_ROOT || process.cwd());
+    const samePath = (a: string, b: string) =>
+      (process.platform === 'win32' ? path.resolve(a).toLowerCase() : path.resolve(a)) ===
+      (process.platform === 'win32' ? path.resolve(b).toLowerCase() : path.resolve(b));
+    const isInside = (parent: string, child: string) => {
+      const rel = path.relative(path.resolve(parent), path.resolve(child));
+      return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+    };
+
+    await fs.mkdir(resolvedNew, { recursive: true });
+    const repoCollection = this.database.collection<Repository>('repositories');
+    const repos = await repoCollection.list();
+    let moved = 0;
+    let remapped = 0;
+    let skipped = 0;
+
+    for (const repo of repos) {
+      if (!repo.local) continue;
+      const oldPath = path.resolve(repo.local.path);
+      // Never move the running OSMIUM app folder itself or folders already inside newRoot.
+      if (samePath(oldPath, osmiumRoot) || isInside(resolvedNew, oldPath) || samePath(oldPath, resolvedNew)) {
+        skipped += 1;
+        continue;
+      }
+      if (!isInside(resolvedOld, oldPath) || !existsSync(oldPath)) continue;
+      // Avoid moving a parent directory into its own subdirectory.
+      if (isInside(oldPath, resolvedNew)) {
+        skipped += 1;
+        continue;
+      }
+
+      const folderName = path.basename(oldPath);
+      const targetDir = path.join(resolvedNew, folderName);
+      if (existsSync(targetDir)) {
+        if (existsSync(path.join(targetDir, '.git'))) {
+          await repoCollection.update(repo.id, {
+            local: { ...repo.local, path: targetDir },
+            updatedAt: new Date().toISOString(),
+          });
+          remapped += 1;
+        } else {
+          skipped += 1;
+        }
+        continue;
+      }
+
+      try {
+        try {
+          await fs.rename(oldPath, targetDir);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code === 'EXDEV') {
+            await fs.cp(oldPath, targetDir, { recursive: true, preserveTimestamps: true });
+            await fs.rm(oldPath, { recursive: true, force: true });
+          } else {
+            throw err;
+          }
+        }
+        await repoCollection.update(repo.id, {
+          local: { ...repo.local, path: targetDir },
+          updatedAt: new Date().toISOString(),
+        });
+        moved += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+
+    if (moved > 0 || remapped > 0 || skipped > 0) {
+      await this.activity.record({
+        type: 'repositories.relocated',
+        entityType: 'settings',
+        entityId: 'settings',
+        summary: `Updated repositories root to ${resolvedNew}: ${moved} moved, ${remapped} remapped existing, ${skipped} skipped.`,
+        metadata: { oldRoot: resolvedOld, newRoot: resolvedNew, moved, remapped, skipped },
+      });
+    }
   }
 
   /** Reset workspace settings to defaults while preserving the pairing salt. Requires confirmation. */

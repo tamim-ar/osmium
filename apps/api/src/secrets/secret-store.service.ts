@@ -4,11 +4,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { getPlatformAppDataDir } from '@nexora/config';
-import { AppError, ErrorCodes, newId } from '@nexora/shared';
-import type { SecretsList } from '@nexora/types';
+import { getPlatformAppDataDir } from '@osmium/config';
+import { AppError, ErrorCodes, newId } from '@osmium/shared';
+import type { SecretsList } from '@osmium/types';
 import { RUNTIME_CONFIG, type RuntimeConfig } from '../runtime/runtime.config';
-import { sha256Hex } from '@nexora/json-database';
+import { sha256Hex } from '@osmium/json-database';
 
 const execFileAsync = promisify(execFile);
 

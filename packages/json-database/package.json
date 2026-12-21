@@ -1,5 +1,5 @@
 {
-  "name": "@nexora/json-database",
+  "name": "@osmium/json-database",
   "version": "0.1.0",
   "private": true,
   "description": "Local-first JSON storage engine for OSMIUM: atomic writes, locking, transactions, backups, recovery, migrations, indexes and diagnostics.",
@@ -23,7 +23,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@nexora/config": "workspace:*",
+    "@osmium/config": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

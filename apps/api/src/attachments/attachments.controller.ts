@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { AttachmentUploadInputSchema, type AttachmentUploadInput } from '@nexora/types';
+import { AttachmentUploadInputSchema, type AttachmentUploadInput } from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { AttachmentsService } from './attachments.service';

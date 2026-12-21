@@ -1,8 +1,12 @@
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   CheckoutInputSchema,
+  CloneAllInputSchema,
+  CloneInputSchema,
   CommitInputSchema,
   CreateBranchInputSchema,
   DiscoverInputSchema,
@@ -11,6 +15,10 @@ import {
   RepositoryListQuerySchema,
   RepositoryUpdateInputSchema,
   type CheckoutInput,
+  type CloneAllInput,
+  type CloneAllResult,
+  type CloneInput,
+  type CloneItemResult,
   type CommitInput,
   type CreateBranchInput,
   type DiscoverInput,
@@ -29,14 +37,16 @@ import {
   type RepositoryUpdateInput,
   type RepositoryWithHealth,
   type SyncRecord,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage, newId, nowIso } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage, newId, nowIso } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService, NotificationsService } from '../activity/activity.module';
-import { GithubService } from '../github/github.service';
+import { GithubService, GITHUB_TOKEN_SECRET } from '../github/github.service';
 import { GitService, runGit } from '../git/git.service';
 import { EngineClientService } from '../engine/engine.client';
 import { ProjectsService } from '../projects/projects.service';
+import { SettingsService } from '../settings/settings.service';
+import { SecretStoreService } from '../secrets/secret-store.service';
 import { parseOrThrow, requireConfirm } from '../common/zod';
 import { byNewest, isSafeRelativePath } from '../common/helpers';
 
@@ -75,6 +85,48 @@ export function parseGithubRemote(url: string | null | undefined): string | null
 function normalizeForCompare(target: string): string {
   const resolved = path.resolve(target);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+const WINDOWS_RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+function safeRepoDirName(rawName: string): string {
+  const cleaned = rawName.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
+  if (!cleaned || cleaned === '.' || cleaned === '..' || WINDOWS_RESERVED_NAMES.test(cleaned)) {
+    throw AppError.validation(`Repository name '${rawName}' cannot be used as a folder name.`);
+  }
+  return cleaned;
+}
+
+function assertInsideRoot(root: string, target: string): void {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw AppError.validation('Clone destination must stay inside the configured repositories root.');
+  }
+}
+
+function resolveVsCodeExecutable(): string | null {
+  if (process.platform === 'win32') {
+    const candidates = [
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe') : null,
+      process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Microsoft VS Code', 'Code.exe') : null,
+      process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code', 'Code.exe') : null,
+    ].filter((item): item is string => Boolean(item));
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return candidate;
+    }
+    const pathEntries = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+    for (const entry of pathEntries) {
+      const siblingExe = path.resolve(entry, '..', 'Code.exe');
+      if (existsSync(siblingExe)) return siblingExe;
+    }
+    return null;
+  }
+  if (process.platform === 'darwin') {
+    const macApp = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code';
+    if (existsSync(macApp)) return macApp;
+    return 'code';
+  }
+  return 'code';
 }
 
 export function computeRepositoryHealth(repository: Repository, now = Date.now()): RepositoryWithHealth['health'] {
@@ -135,6 +187,8 @@ export class RepositoriesService {
     private readonly github: GithubService,
     private readonly git: GitService,
     private readonly engine: EngineClientService,
+    private readonly settings: SettingsService,
+    private readonly secrets: SecretStoreService,
   ) {}
 
   /* ---------------------------------- reads --------------------------------- */
@@ -264,6 +318,264 @@ export class RepositoriesService {
   }
 
   /* --------------------------------- mapping -------------------------------- */
+
+  private async resolveCloneRoot(override?: string): Promise<string> {
+    if (override?.trim()) {
+      const resolved = path.resolve(override.trim());
+      await fs.mkdir(resolved, { recursive: true });
+      return resolved;
+    }
+    const settings = await this.settings.get();
+    const root = path.resolve(settings.repositories.defaultRoot);
+    await fs.mkdir(root, { recursive: true });
+    return root;
+  }
+
+  private async cloneOrMapOne(
+    repository: Repository,
+    root: string,
+    reuseExisting: boolean,
+    discoveredByFullName: Map<string, DiscoveredRepository>,
+    authToken: string | null,
+  ): Promise<CloneItemResult> {
+    const fullName = repository.github?.fullName ?? null;
+    if (repository.local) {
+      return {
+        repositoryId: repository.id,
+        repositoryName: repository.name,
+        githubFullName: fullName,
+        localPath: repository.local.path,
+        status: 'already_mapped',
+        summary: `Already mapped to ${repository.local.path}`,
+        detail: null,
+      };
+    }
+    if (!repository.github || !fullName) {
+      return {
+        repositoryId: repository.id,
+        repositoryName: repository.name,
+        githubFullName: null,
+        localPath: null,
+        status: 'skipped',
+        summary: 'Not a GitHub repository — skipped cloning.',
+        detail: null,
+      };
+    }
+
+    const startedAt = nowIso();
+    // 1. Reuse an existing local clone matching owner/name under root
+    if (reuseExisting) {
+      const existing = discoveredByFullName.get(fullName.toLowerCase());
+      if (existing && !existing.alreadyMappedRepositoryId) {
+        await this.git.ensureSafeDirectory(existing.path);
+        await this.mapLocal(repository.id, { path: existing.path });
+        discoveredByFullName.delete(fullName.toLowerCase());
+        return {
+          repositoryId: repository.id,
+          repositoryName: repository.name,
+          githubFullName: fullName,
+          localPath: existing.path,
+          status: 'mapped_existing',
+          summary: `Mapped existing local clone at ${existing.path}`,
+          detail: null,
+        };
+      }
+    }
+
+    // 2. Otherwise clone into <root>/<repoName>
+    const dirName = safeRepoDirName(repository.github.name);
+    const targetDir = path.join(root, dirName);
+    assertInsideRoot(root, targetDir);
+
+    if (existsSync(targetDir)) {
+      const remoteUrl = (await this.git.remoteUrl(targetDir, 'origin').catch(() => null)) ?? (await this.git.readOriginFromGitConfig(targetDir, 'origin'));
+      const remoteFullName = parseGithubRemote(remoteUrl);
+      if (remoteFullName && remoteFullName.toLowerCase() === fullName.toLowerCase()) {
+        await this.git.ensureSafeDirectory(targetDir);
+        await this.mapLocal(repository.id, { path: targetDir });
+        return {
+          repositoryId: repository.id,
+          repositoryName: repository.name,
+          githubFullName: fullName,
+          localPath: targetDir,
+          status: 'mapped_existing',
+          summary: `Mapped existing local clone at ${targetDir}`,
+          detail: null,
+        };
+      }
+      throw AppError.conflict(`Folder '${targetDir}' already exists and is not a clone of ${fullName}.`);
+    }
+
+    const cloneUrl = `https://github.com/${fullName}.git`;
+    await this.git.clone(cloneUrl, targetDir, { authToken });
+    await this.mapLocal(repository.id, { path: targetDir });
+    await this.recordSync({
+      repositoryId: repository.id,
+      repositoryName: repository.name,
+      action: 'clone',
+      status: 'success',
+      summary: `Cloned ${fullName} to ${targetDir}`,
+      startedAt,
+    });
+    await this.activity.record({
+      type: 'repository.cloned',
+      entityType: 'repository',
+      entityId: repository.id,
+      projectId: repository.projectId,
+      summary: `Cloned '${fullName}' to ${targetDir}`,
+      metadata: { path: targetDir, githubFullName: fullName },
+    });
+    return {
+      repositoryId: repository.id,
+      repositoryName: repository.name,
+      githubFullName: fullName,
+      localPath: targetDir,
+      status: 'cloned',
+      summary: `Cloned to ${targetDir}`,
+      detail: null,
+    };
+  }
+
+  /** Clone a single imported GitHub repository into the default repositories root (or map if already present). */
+  async cloneRepository(id: string, input: CloneInput = {}): Promise<{ repository: RepositoryWithHealth; result: CloneItemResult }> {
+    const parsed = parseOrThrow(CloneInputSchema, input, 'Invalid clone request');
+    const repository = await this.requireRepository(id);
+    const root = await this.resolveCloneRoot(parsed.targetDir);
+    const reuseExisting = parsed.reuseExisting !== false;
+    const discoveredByFullName = new Map<string, DiscoveredRepository>();
+    if (reuseExisting && !repository.local && repository.github) {
+      const found = await this.discover({ roots: [root], maxDepth: 3 });
+      for (const item of found) {
+        if (item.remoteFullName && !discoveredByFullName.has(item.remoteFullName.toLowerCase())) {
+          discoveredByFullName.set(item.remoteFullName.toLowerCase(), item);
+        }
+      }
+    }
+    const authToken = await this.secrets.get(GITHUB_TOKEN_SECRET).catch(() => null);
+    const result = await this.cloneOrMapOne(repository, root, reuseExisting, discoveredByFullName, authToken);
+    return { repository: await this.get(id), result };
+  }
+
+  /** Clone all unmapped imported GitHub repositories (reusing existing clones under the default root). */
+  async cloneAll(input: CloneAllInput = {}): Promise<CloneAllResult> {
+    const parsed = parseOrThrow(CloneAllInputSchema, input, 'Invalid clone-all request');
+    const root = await this.resolveCloneRoot(parsed.targetDir);
+    const reuseExisting = parsed.reuseExisting !== false;
+    const repositories = await this.database.collection<Repository>('repositories').list();
+    const discoveredByFullName = new Map<string, DiscoveredRepository>();
+    if (reuseExisting) {
+      const found = await this.discover({ roots: [root], maxDepth: 3 });
+      for (const item of found) {
+        if (item.remoteFullName && !item.alreadyMappedRepositoryId && !discoveredByFullName.has(item.remoteFullName.toLowerCase())) {
+          discoveredByFullName.set(item.remoteFullName.toLowerCase(), item);
+        }
+      }
+    }
+    const authToken = await this.secrets.get(GITHUB_TOKEN_SECRET).catch(() => null);
+
+    let cloned = 0;
+    let mappedExisting = 0;
+    let alreadyMapped = 0;
+    let failed = 0;
+    let skipped = 0;
+    const results: CloneItemResult[] = [];
+
+    for (const repo of repositories) {
+      try {
+        const item = await this.cloneOrMapOne(repo, root, reuseExisting, discoveredByFullName, authToken);
+        results.push(item);
+        if (item.status === 'cloned') cloned += 1;
+        else if (item.status === 'mapped_existing') mappedExisting += 1;
+        else if (item.status === 'already_mapped') alreadyMapped += 1;
+        else if (item.status === 'skipped') skipped += 1;
+        else failed += 1;
+      } catch (err) {
+        failed += 1;
+        results.push({
+          repositoryId: repo.id,
+          repositoryName: repo.name,
+          githubFullName: repo.github?.fullName ?? null,
+          localPath: null,
+          status: 'failed',
+          summary: `Failed to clone '${repo.name}'.`,
+          detail: errorMessage(err),
+        });
+      }
+    }
+
+    const finishedAt = nowIso();
+    await this.activity.record({
+      type: 'repository.clone_all_completed',
+      entityType: 'repository',
+      entityId: 'all',
+      summary: `Clone all completed: ${cloned} cloned, ${mappedExisting} mapped existing, ${alreadyMapped} already mapped, ${failed} failed, ${skipped} skipped.`,
+      metadata: { root, total: repositories.length, cloned, mappedExisting, alreadyMapped, failed, skipped },
+    });
+
+    return {
+      root,
+      total: repositories.length,
+      cloned,
+      mappedExisting,
+      alreadyMapped,
+      failed,
+      skipped,
+      results,
+      finishedAt,
+    };
+  }
+
+  /** Open a mapped local repository folder in Visual Studio Code. */
+  async openInVsCode(id: string): Promise<{ opened: true; path: string; executable: string }> {
+    const { repository, local } = await this.requireMapped(id);
+    const resolved = path.resolve(local.path);
+    let stat;
+    try {
+      stat = await fs.stat(resolved);
+    } catch {
+      throw new AppError(`Local folder '${resolved}' does not exist or is not accessible.`, {
+        code: ErrorCodes.NOT_FOUND,
+        status: 404,
+      });
+    }
+    if (!stat.isDirectory()) {
+      throw AppError.validation(`Path '${resolved}' is not a directory.`);
+    }
+    const executable = resolveVsCodeExecutable();
+    if (!executable) {
+      throw new AppError('Visual Studio Code was not found on this machine. Install VS Code or add it to PATH.', {
+        code: ErrorCodes.NOT_FOUND,
+        status: 404,
+      });
+    }
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(executable, [resolved], {
+        detached: true,
+        stdio: 'ignore',
+        shell: false,
+        windowsHide: false,
+      });
+      child.once('error', (err) => reject(err));
+      child.once('spawn', () => {
+        child.unref();
+        resolve();
+      });
+    }).catch((err) => {
+      throw new AppError(`Could not launch VS Code: ${errorMessage(err)}`, {
+        code: ErrorCodes.INTERNAL_ERROR,
+        status: 500,
+      });
+    });
+    await this.activity.record({
+      type: 'repository.opened_vscode',
+      entityType: 'repository',
+      entityId: id,
+      projectId: repository.projectId,
+      summary: `Opened '${repository.name}' in VS Code`,
+      metadata: { path: resolved },
+    });
+    return { opened: true, path: resolved, executable };
+  }
 
   private async registerWorkspaceBestEffort(repoPath: string): Promise<{ registered: boolean; warning: string | null }> {
     try {
@@ -505,7 +817,19 @@ export class RepositoriesService {
       root = await this.git.resolveRepositoryRoot(dir);
       status = await this.git.status(root);
     } catch {
-      return null;
+      const fallbackUrl = await this.git.readOriginFromGitConfig(dir, 'origin');
+      const fallbackFullName = parseGithubRemote(fallbackUrl);
+      if (fallbackFullName && githubByFullName.has(fallbackFullName.toLowerCase())) {
+        try {
+          await this.git.ensureSafeDirectory(dir);
+          root = await this.git.resolveRepositoryRoot(dir);
+          status = await this.git.status(root);
+        } catch {
+          return null;
+        }
+      } else {
+        return null;
+      }
     }
     const remoteUrl = (await this.git.remoteUrl(root, 'origin').catch(() => null)) ?? null;
     const remoteFullName = parseGithubRemote(remoteUrl);

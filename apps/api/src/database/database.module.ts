@@ -1,8 +1,8 @@
 import { Global, Inject, Injectable, Logger, Module, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import fs from 'node:fs';
-import { OsmiumDatabase, type BackupPolicy, type RecordCollection, type DocumentStore, type DbTransaction } from '@nexora/json-database';
-import { AppError, ErrorCodes, toAppError } from '@nexora/shared';
-import type { IntegrationsDoc, Settings } from '@nexora/types';
+import { OsmiumDatabase, type BackupPolicy, type RecordCollection, type DocumentStore, type DbTransaction } from '@osmium/json-database';
+import { AppError, ErrorCodes, toAppError } from '@osmium/shared';
+import type { IntegrationsDoc, Settings } from '@osmium/types';
 import { RUNTIME_CONFIG, type RuntimeConfig } from '../runtime/runtime.config';
 import { buildCollections, createDefaultSettings } from './defaults';
 

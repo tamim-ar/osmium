@@ -10,15 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from nexora_engine.automation.env import ALLOWED_PARENT_ENV, build_controlled_env
-from nexora_engine.automation.pytest_runner import (
+from osmium_engine.automation.env import ALLOWED_PARENT_ENV, build_controlled_env
+from osmium_engine.automation.pytest_runner import (
     build_pytest_args,
     docker_run_prefix,
     docker_workdir,
     has_junit_flag,
 )
-from nexora_engine.jobs.manager import JOB_KINDS, TERMINAL_STATUSES
-from nexora_engine.models import JobSummary
+from osmium_engine.jobs.manager import JOB_KINDS, TERMINAL_STATUSES
+from osmium_engine.models import JobSummary
 
 from tests.conftest import make_settings
 

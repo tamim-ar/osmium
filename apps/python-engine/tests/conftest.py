@@ -18,9 +18,9 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from nexora_engine.capabilities import reset_capability_cache
-from nexora_engine.config import Settings
-from nexora_engine.main import create_app
+from osmium_engine.capabilities import reset_capability_cache
+from osmium_engine.config import Settings
+from osmium_engine.main import create_app
 
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled", "timed_out", "error"}
 
@@ -275,7 +275,7 @@ def set_docker_capability(
     """Pin the cached Docker capability for deterministic isolation tests."""
     import time as _time
 
-    import nexora_engine.capabilities as capabilities
+    import osmium_engine.capabilities as capabilities
 
     capabilities._docker_cache = (
         _time.monotonic(),

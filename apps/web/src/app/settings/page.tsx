@@ -8,6 +8,7 @@ import { Badge, Button, Card, ErrorBanner, Input, PageHeader } from '@/component
 interface SettingsDoc {
   workspaceName: string;
   theme: 'dark' | 'light' | 'system';
+  repositories?: { defaultRoot: string };
   engine: { url: string; requestTimeoutMs: number };
   database: { backupRetention: number; minBackupIntervalMs: number };
   ai: { defaultModel: string; redactionEnabled: boolean };
@@ -53,6 +54,7 @@ export default function SettingsPage() {
 
   const [workspaceName, setWorkspaceName] = useState('');
   const [engineUrl, setEngineUrl] = useState('');
+  const [defaultReposRoot, setDefaultReposRoot] = useState('');
   const [aiKey, setAiKey] = useState('');
   const [resetPhrase, setResetPhrase] = useState('');
   const [resetDone, setResetDone] = useState<string | null>(null);
@@ -111,11 +113,17 @@ export default function SettingsPage() {
     if (settings.data) {
       setWorkspaceName(settings.data.workspaceName);
       setEngineUrl(settings.data.engine.url);
+      setDefaultReposRoot(settings.data.repositories?.defaultRoot ?? '');
     }
   }, [settings.data]);
 
   const saveSettings = useMutation({
-    mutationFn: () => api.patch('/settings', { workspaceName: workspaceName.trim(), engine: { url: engineUrl.trim() } }),
+    mutationFn: () =>
+      api.patch('/settings', {
+        workspaceName: workspaceName.trim(),
+        engine: { url: engineUrl.trim() },
+        repositories: { defaultRoot: defaultReposRoot.trim() },
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['settings'] }),
   });
 
@@ -222,6 +230,17 @@ export default function SettingsPage() {
           <div>
             <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Python Engine URL</label>
             <Input value={engineUrl} onChange={(e) => setEngineUrl(e.target.value)} />
+          </div>
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Default Repositories Root</label>
+            <Input
+              value={defaultReposRoot}
+              onChange={(e) => setDefaultReposRoot(e.target.value)}
+              placeholder="Defaults to one folder above the OSMIUM repository"
+            />
+            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+              Changing this folder automatically moves or remaps existing repositories into the new directory (excluding the running OSMIUM app folder). Leave blank to reset to one directory above OSMIUM.
+            </p>
           </div>
         </div>
         <Button onClick={() => saveSettings.mutate()} disabled={saveSettings.isPending}>

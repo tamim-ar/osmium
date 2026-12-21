@@ -6,7 +6,7 @@ import {
   type EnvironmentCreateInput,
   type EnvironmentListQuery,
   type EnvironmentUpdateInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { EnvironmentsService } from './environments.service';

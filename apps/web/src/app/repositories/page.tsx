@@ -48,13 +48,43 @@ interface PullAllItemResult {
 interface PullAllResult {
   total: number;
   mapped: number;
+  importedNew?: number;
+  clonedMissing?: number;
+  mappedExisting?: number;
   pulled: number;
   upToDate: number;
   blocked: number;
   failed: number;
   skipped: number;
+  warnings?: string[];
   results: PullAllItemResult[];
   finishedAt: string;
+}
+
+interface CloneItemResult {
+  repositoryId: string;
+  repositoryName: string;
+  githubFullName: string | null;
+  localPath: string | null;
+  status: 'cloned' | 'mapped_existing' | 'already_mapped' | 'failed' | 'skipped';
+  summary: string;
+  detail: string | null;
+}
+
+interface CloneAllResult {
+  root: string;
+  total: number;
+  cloned: number;
+  mappedExisting: number;
+  alreadyMapped: number;
+  failed: number;
+  skipped: number;
+  results: CloneItemResult[];
+  finishedAt: string;
+}
+
+interface SettingsSummary {
+  repositories?: { defaultRoot: string };
 }
 
 export default function RepositoriesPage() {
@@ -64,8 +94,15 @@ export default function RepositoriesPage() {
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [pullAllResult, setPullAllResult] = useState<PullAllResult | null>(null);
+  const [cloneAllResult, setCloneAllResult] = useState<CloneAllResult | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshingGh, setRefreshingGh] = useState(false);
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
 
   const repos = useQuery({ queryKey: ['repositories'], queryFn: () => api.get<Repo[]>('/repositories') });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<SettingsSummary>('/settings') });
   const ghStatus = useQuery({ queryKey: ['github', 'status'], queryFn: () => api.get<GithubStatus>('/integrations/github/status') });
   const ghRepos = useQuery({
     queryKey: ['github', 'repos'],
@@ -96,8 +133,16 @@ export default function RepositoriesPage() {
 
   const refreshGhRepos = async () => {
     setImportStatus(null);
-    const fresh = await api.get<GithubRepoItem[]>('/integrations/github/repos?refresh=true');
-    qc.setQueryData(['github', 'repos'], fresh);
+    setRefreshError(null);
+    setRefreshingGh(true);
+    try {
+      const fresh = await api.get<GithubRepoItem[]>('/integrations/github/repos?refresh=true');
+      qc.setQueryData(['github', 'repos'], fresh);
+    } catch (err) {
+      setRefreshError((err as Error).message || 'Could not reach GitHub. Check your network connection and try again.');
+    } finally {
+      setRefreshingGh(false);
+    }
   };
 
   const importAllGithubRepos = async () => {
@@ -135,12 +180,53 @@ export default function RepositoriesPage() {
   };
 
   const pullAll = useMutation({
-    mutationFn: () => api.post<PullAllResult>('/repositories/sync/pull-all', { confirm: true }),
+    mutationFn: () =>
+      api.post<PullAllResult>('/repositories/sync/pull-all', {
+        confirm: true,
+        syncGithubImports: true,
+        cloneMissing: true,
+      }),
     onSuccess: (data) => {
       setPullAllResult(data);
       void qc.invalidateQueries({ queryKey: ['repositories'] });
+      void qc.invalidateQueries({ queryKey: ['github', 'repos'] });
       void qc.invalidateQueries({ queryKey: ['sync-history'] });
     },
+  });
+
+  const cloneAll = useMutation({
+    mutationFn: () => api.post<CloneAllResult>('/repositories/clone-all', { reuseExisting: true }),
+    onSuccess: (data) => {
+      setCloneAllResult(data);
+      void qc.invalidateQueries({ queryKey: ['repositories'] });
+      void qc.invalidateQueries({ queryKey: ['sync-history'] });
+    },
+  });
+
+  const cloneOne = useMutation({
+    mutationFn: (repoId: string) => {
+      setCloningId(repoId);
+      setActionNotice(null);
+      return api.post<{ repository: Repo; result: CloneItemResult }>(`/repositories/${repoId}/clone`, { reuseExisting: true });
+    },
+    onSuccess: (data) => {
+      setActionNotice(`${data.result.repositoryName}: ${data.result.summary}`);
+      void qc.invalidateQueries({ queryKey: ['repositories'] });
+      void qc.invalidateQueries({ queryKey: ['sync-history'] });
+    },
+    onSettled: () => setCloningId(null),
+  });
+
+  const openVsCode = useMutation({
+    mutationFn: (repo: Repo) => {
+      setOpeningId(repo.id);
+      setActionNotice(null);
+      return api.post<{ opened: true; path: string }>(`/repositories/${repo.id}/open-vscode`, {});
+    },
+    onSuccess: (data) => {
+      setActionNotice(`Opened ${data.path} in VS Code.`);
+    },
+    onSettled: () => setOpeningId(null),
   });
 
   const filteredGhRepos = (ghRepos.data ?? []).filter((item) =>
@@ -148,12 +234,26 @@ export default function RepositoriesPage() {
   );
   const unimportedCount = (ghRepos.data ?? []).filter((item) => !item.importedRepositoryId).length;
   const mappedCount = (repos.data ?? []).filter((repo) => Boolean(repo.local)).length;
-  const anyError = repos.error || ghStatus.error || importOne.error || createLocal.error || pullAll.error;
+  const unmappedGithubCount = (repos.data ?? []).filter((repo) => repo.origin === 'github' && !repo.local).length;
+  const anyError =
+    refreshError
+      ? new Error(refreshError)
+      : repos.error || ghStatus.error || importOne.error || createLocal.error || pullAll.error || cloneAll.error || cloneOne.error || openVsCode.error;
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Repositories" description="Import repositories from your connected GitHub account, add local repositories, or pull all mapped repos." />
+      <PageHeader
+        title="Repositories"
+        description={
+          settings.data?.repositories?.defaultRoot
+            ? `Import from GitHub, clone to ${settings.data.repositories.defaultRoot}, pull updates, or open in VS Code.`
+            : 'Import repositories from your connected GitHub account, clone locally, pull updates, or open in VS Code.'
+        }
+      />
       {anyError && <ErrorBanner message={(anyError as Error).message} />}
+      {actionNotice && (
+        <div className="rounded border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-2 text-xs">{actionNotice}</div>
+      )}
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -167,8 +267,8 @@ export default function RepositoriesPage() {
           </div>
           {ghStatus.data?.connected ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => void refreshGhRepos()} disabled={bulkImporting || ghRepos.isFetching}>
-                Refresh List
+              <Button variant="secondary" onClick={() => void refreshGhRepos()} disabled={bulkImporting || ghRepos.isFetching || refreshingGh}>
+                {refreshingGh ? 'Refreshing...' : 'Refresh List'}
               </Button>
               <Button onClick={() => void importAllGithubRepos()} disabled={bulkImporting || unimportedCount === 0}>
                 {bulkImporting ? 'Importing...' : `Import All (${unimportedCount})`}
@@ -247,19 +347,65 @@ export default function RepositoriesPage() {
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">Imported Repositories ({repos.data?.length ?? 0})</h2>
-          <Button
-            variant="secondary"
-            disabled={pullAll.isPending || mappedCount === 0}
-            onClick={() => pullAll.mutate()}
-          >
-            {pullAll.isPending ? 'Pulling All...' : `Pull All (${mappedCount})`}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={cloneAll.isPending || unmappedGithubCount === 0}
+              onClick={() => cloneAll.mutate()}
+            >
+              {cloneAll.isPending ? 'Cloning All...' : `Clone All (${unmappedGithubCount})`}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={pullAll.isPending || cloneAll.isPending || (mappedCount === 0 && unmappedGithubCount === 0 && !ghStatus.data?.connected)}
+              onClick={() => pullAll.mutate()}
+            >
+              {pullAll.isPending ? 'Checking & Pulling...' : `Pull All (${mappedCount})`}
+            </Button>
+          </div>
         </div>
+        {cloneAllResult && (
+          <Card className="mb-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-medium">
+                Clone All complete ({cloneAllResult.root}): {cloneAllResult.cloned} cloned, {cloneAllResult.mappedExisting} mapped existing,{' '}
+                {cloneAllResult.alreadyMapped} already mapped
+                {cloneAllResult.failed > 0 ? `, ${cloneAllResult.failed} failed` : ''}
+                {cloneAllResult.skipped > 0 ? `, ${cloneAllResult.skipped} skipped` : ''}.
+              </div>
+              <button
+                type="button"
+                onClick={() => setCloneAllResult(null)}
+                className="text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text)]"
+              >
+                Dismiss
+              </button>
+            </div>
+            {cloneAllResult.results.some((r) => r.status !== 'already_mapped' && r.status !== 'skipped') && (
+              <ul className="max-h-60 space-y-1 overflow-y-auto pr-1">
+                {cloneAllResult.results
+                  .filter((r) => r.status !== 'already_mapped' && r.status !== 'skipped')
+                  .map((r) => (
+                    <li key={r.repositoryId} className="rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
+                      <Badge tone={r.status === 'failed' ? 'danger' : r.status === 'cloned' ? 'success' : 'accent'}>
+                        {r.status.replace('_', ' ')}
+                      </Badge>
+                      <span className="ml-2 font-medium">{r.repositoryName}</span>
+                      <span className="ml-2 text-[var(--text-muted)]">{r.detail ?? r.summary}</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </Card>
+        )}
         {pullAllResult && (
           <Card className="mb-3 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-medium">
-                Pull All complete: {pullAllResult.pulled} pulled, {pullAllResult.upToDate} up to date
+                Pull All complete:
+                {(pullAllResult.importedNew ?? 0) > 0 ? ` ${pullAllResult.importedNew} new imported,` : ''}
+                {(pullAllResult.clonedMissing ?? 0) > 0 ? ` ${pullAllResult.clonedMissing} cloned,` : ''}
+                {(pullAllResult.mappedExisting ?? 0) > 0 ? ` ${pullAllResult.mappedExisting} mapped existing,` : ''}{' '}
+                {pullAllResult.pulled} pulled, {pullAllResult.upToDate} up to date
                 {pullAllResult.blocked > 0 ? `, ${pullAllResult.blocked} blocked` : ''}
                 {pullAllResult.failed > 0 ? `, ${pullAllResult.failed} failed` : ''}
                 {pullAllResult.skipped > 0 ? `, ${pullAllResult.skipped} skipped` : ''}.
@@ -272,6 +418,13 @@ export default function RepositoriesPage() {
                 Dismiss
               </button>
             </div>
+            {(pullAllResult.warnings?.length ?? 0) > 0 && (
+              <div className="space-y-1 rounded border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-2.5 py-1.5 text-[11px] text-[var(--warning)]">
+                {pullAllResult.warnings?.map((w, i) => (
+                  <div key={i}>{w}</div>
+                ))}
+              </div>
+            )}
             {pullAllResult.results.some((r) => r.status !== 'up_to_date' && r.status !== 'skipped') && (
               <ul className="space-y-1">
                 {pullAllResult.results
@@ -306,13 +459,32 @@ export default function RepositoriesPage() {
                     {repo.local?.path ?? repo.github?.fullName ?? 'Not mapped to a local folder'}
                   </div>
                 </div>
-                <div className="text-right text-xs text-[var(--text-muted)]">
-                  <div>Branch: <span className="text-[var(--text)]">{repo.local?.branch ?? repo.github?.defaultBranch ?? '—'}</span></div>
-                  {repo.local && (
-                    <div className="mt-0.5 tabular-nums">
-                      ↑{repo.local.ahead} ↓{repo.local.behind}
-                    </div>
-                  )}
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="text-right text-xs text-[var(--text-muted)]">
+                    <div>Branch: <span className="text-[var(--text)]">{repo.local?.branch ?? repo.github?.defaultBranch ?? '—'}</span></div>
+                    {repo.local && (
+                      <div className="mt-0.5 tabular-nums">
+                        ↑{repo.local.ahead} ↓{repo.local.behind}
+                      </div>
+                    )}
+                  </div>
+                  {repo.local ? (
+                    <Button
+                      variant="secondary"
+                      disabled={openingId === repo.id}
+                      onClick={() => openVsCode.mutate(repo)}
+                    >
+                      {openingId === repo.id ? 'Opening...' : 'Open in VS Code'}
+                    </Button>
+                  ) : repo.origin === 'github' ? (
+                    <Button
+                      variant="secondary"
+                      disabled={cloneAll.isPending || cloningId === repo.id}
+                      onClick={() => cloneOne.mutate(repo.id)}
+                    >
+                      {cloningId === repo.id ? 'Cloning...' : 'Clone'}
+                    </Button>
+                  ) : null}
                 </div>
               </Card>
             ))}

@@ -1,5 +1,5 @@
 {
-  "name": "@nexora/config",
+  "name": "@osmium/config",
   "version": "0.1.0",
   "private": true,
   "description": "Shared TypeScript presets and runtime path/environment resolution for OSMIUM.",

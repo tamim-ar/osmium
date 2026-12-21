@@ -114,7 +114,7 @@ async def test_health_counts_active_jobs(engine, wait_job) -> None:
 
 async def test_health_docker_capability_never_raises(engine, monkeypatch) -> None:
     # Even if docker detection explodes, health must answer.
-    import nexora_engine.capabilities as capabilities
+    import osmium_engine.capabilities as capabilities
 
     async def broken(*args, **kwargs):
         raise RuntimeError("docker probe exploded")

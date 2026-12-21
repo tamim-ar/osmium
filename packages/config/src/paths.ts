@@ -116,6 +116,22 @@ export function resolveDataDir(env: NodeJS.ProcessEnv = process.env, platform: N
   return getPlatformAppDataDir(platform, env);
 }
 
+/**
+ * Resolve the default parent folder where local repositories live.
+ * 1. `OSMIUM_REPOS_DIR` (relative paths resolve against `OSMIUM_ENV_DIR` / `OSMIUM_ROOT` / cwd)
+ * 2. One directory above the OSMIUM repository root (`<repoRoot>/..`).
+ */
+export function resolveDefaultRepositoriesDir(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.OSMIUM_REPOS_DIR?.trim();
+  if (configured) {
+    if (path.isAbsolute(configured)) return path.normalize(configured);
+    const base = env.OSMIUM_ENV_DIR || env.OSMIUM_ROOT || process.cwd();
+    return path.resolve(base, configured);
+  }
+  const repoRoot = env.OSMIUM_ROOT || findRepoRoot(process.cwd()) || process.cwd();
+  return path.resolve(repoRoot, '..');
+}
+
 export interface DataLayout {
   root: string;
   database: string;

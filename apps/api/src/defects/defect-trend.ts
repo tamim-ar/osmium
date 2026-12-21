@@ -1,4 +1,4 @@
-import { CLOSED_DEFECT_STATUSES, OPEN_DEFECT_STATUSES, type Defect, type DefectStats, type DefectTrendPoint } from '@nexora/types';
+import { CLOSED_DEFECT_STATUSES, OPEN_DEFECT_STATUSES, type Defect, type DefectStats, type DefectTrendPoint } from '@osmium/types';
 
 const DAY_MS = 86_400_000;
 

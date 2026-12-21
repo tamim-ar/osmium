@@ -1,4 +1,4 @@
-import type { DataLayout } from '@nexora/config';
+import type { DataLayout } from '@osmium/config';
 
 export const APP_VERSION = '0.1.0';
 

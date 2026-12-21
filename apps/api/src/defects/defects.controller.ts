@@ -11,7 +11,7 @@ import {
   type DefectListQuery,
   type DefectStatusChangeInput,
   type DefectUpdateInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { DefectsService } from './defects.service';

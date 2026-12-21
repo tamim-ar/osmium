@@ -11,8 +11,8 @@ import {
   type MonitorCheck,
   type MonitorSummary,
   type Settings,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage, newId, nowIso } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage, newId, nowIso } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService, NotificationsService } from '../activity/activity.module';
 import { SecretStoreService } from '../secrets/secret-store.service';

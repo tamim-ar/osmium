@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from nexora_engine.automation.isolation import (
+from osmium_engine.automation.isolation import (
     DOCKER_FALLBACK_WARNING,
     plan_isolation,
 )
-from nexora_engine.jobs.errors import IsolationUnavailableError
+from osmium_engine.jobs.errors import IsolationUnavailableError
 
 from tests.conftest import make_settings, set_docker_capability
 
@@ -293,7 +293,7 @@ async def test_kill_process_tree_removes_docker_container(monkeypatch) -> None:
     import asyncio
     import sys
 
-    from nexora_engine.jobs import runner as runner_module
+    from osmium_engine.jobs import runner as runner_module
 
     removed: list[str] = []
 
@@ -326,8 +326,8 @@ async def test_run_process_cancel_with_docker_name_triggers_container_removal(
     import asyncio
     import sys
 
-    from nexora_engine.jobs import runner as runner_module
-    from nexora_engine.jobs.manager import JobLog
+    from osmium_engine.jobs import runner as runner_module
+    from osmium_engine.jobs.manager import JobLog
 
     removed: list[str] = []
 

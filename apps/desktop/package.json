@@ -1,5 +1,5 @@
 {
-  "name": "@nexora/desktop",
+  "name": "@osmium/desktop",
   "productName": "Osmium",
   "version": "0.1.0",
   "private": true,
@@ -15,7 +15,7 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@nexora/config": "workspace:*"
+    "@osmium/config": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

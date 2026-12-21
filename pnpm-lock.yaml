@@ -221,16 +221,16 @@ importers:
       '@nestjs/platform-express':
         specifier: 11.2.14
         version: 11.2.14(@nestjs/common@11.2.14(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@11.2.14)(supports-color@7.2.0)
-      '@nexora/config':
+      '@osmium/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@nexora/json-database':
+      '@osmium/json-database':
         specifier: workspace:*
         version: link:../../packages/json-database
-      '@nexora/shared':
+      '@osmium/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@nexora/types':
+      '@osmium/types':
         specifier: workspace:*
         version: link:../../packages/types
       express:
@@ -267,7 +267,7 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@nexora/config':
+      '@osmium/config':
         specifier: workspace:*
         version: link:../../packages/config
     devDependencies:
@@ -283,13 +283,13 @@ importers:
 
   apps/web:
     dependencies:
-      '@nexora/shared':
+      '@osmium/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@nexora/types':
+      '@osmium/types':
         specifier: workspace:*
         version: link:../../packages/types
-      '@nexora/utilities':
+      '@osmium/utilities':
         specifier: workspace:*
         version: link:../../packages/utilities
       '@tanstack/react-query':
@@ -351,7 +351,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexora/config':
+      '@osmium/config':
         specifier: workspace:*
         version: link:../config
       '@types/node':
@@ -366,7 +366,7 @@ importers:
 
   packages/shared:
     devDependencies:
-      '@nexora/config':
+      '@osmium/config':
         specifier: workspace:*
         version: link:../config
       '@types/node':
@@ -385,7 +385,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexora/config':
+      '@osmium/config':
         specifier: workspace:*
         version: link:../config
       '@types/node':
@@ -400,7 +400,7 @@ importers:
 
   packages/utilities:
     devDependencies:
-      '@nexora/config':
+      '@osmium/config':
         specifier: workspace:*
         version: link:../config
       '@types/node':

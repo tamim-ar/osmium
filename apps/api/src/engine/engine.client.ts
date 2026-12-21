@@ -5,8 +5,8 @@ import {
   type EngineHealth,
   type EngineJob,
   type Settings,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 
 export interface EngineHealthResult {

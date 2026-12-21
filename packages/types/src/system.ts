@@ -66,11 +66,18 @@ export const OnboardingSettingsSchema = z.object({
 });
 export type OnboardingSettings = z.infer<typeof OnboardingSettingsSchema>;
 
+export const RepositoriesSettingsSchema = z.object({
+  /** Default root folder on disk where local repositories live. */
+  defaultRoot: z.string().trim().max(1024).default(''),
+});
+export type RepositoriesSettings = z.infer<typeof RepositoriesSettingsSchema>;
+
 export const SettingsSchema = z.object({
   workspaceName: z.string().trim().min(1).max(80),
   theme: ThemeSchema,
   ai: AiSettingsSchema,
   github: GithubSettingsSchema,
+  repositories: RepositoriesSettingsSchema.default({ defaultRoot: '' }),
   engine: EngineSettingsSchema,
   database: DatabaseSettingsSchema,
   monitoring: MonitoringSettingsSchema,
@@ -86,6 +93,7 @@ export const SettingsUpdateInputSchema = z.object({
   theme: ThemeSchema.optional(),
   ai: AiSettingsSchema.partial().optional(),
   github: GithubSettingsSchema.partial().optional(),
+  repositories: RepositoriesSettingsSchema.partial().optional(),
   engine: EngineSettingsSchema.partial().optional(),
   database: DatabaseSettingsSchema.partial().optional(),
   monitoring: MonitoringSettingsSchema.partial().optional(),

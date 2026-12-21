@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { z } from 'zod';
 import {
   CheckoutInputSchema,
+  CloneAllInputSchema,
+  CloneInputSchema,
   CommitInputSchema,
   CreateBranchInputSchema,
   DiscoverInputSchema,
@@ -14,6 +16,8 @@ import {
   SyncActionSchema,
   SyncExecuteInputSchema,
   type CheckoutInput,
+  type CloneAllInput,
+  type CloneInput,
   type CommitInput,
   type CreateBranchInput,
   type DiscoverInput,
@@ -25,7 +29,7 @@ import {
   type RepositoryUpdateInput,
   type SyncAction,
   type SyncExecuteInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { RepositoriesService } from './repositories.service';
@@ -34,6 +38,8 @@ import { SyncService } from './sync.service';
 const SyncActionParamSchema = z.object({ action: SyncActionSchema });
 const SyncBodySchema = SyncExecuteInputSchema.default({});
 const PullAllBodySchema = PullAllInputSchema.default({});
+const CloneBodySchema = CloneInputSchema.default({});
+const CloneAllBodySchema = CloneAllInputSchema.default({});
 
 @Controller('repositories')
 export class RepositoriesController {
@@ -55,6 +61,11 @@ export class RepositoriesController {
   @Post('discover')
   discover(@Body(new ZodPipe(DiscoverInputSchema, 'Invalid discovery request')) body: DiscoverInput) {
     return this.repositories.discover(body);
+  }
+
+  @Post('clone-all')
+  cloneAll(@Body(new ZodPipe(CloneAllBodySchema, 'Invalid clone-all request')) body: CloneAllInput) {
+    return this.repositories.cloneAll(body ?? {});
   }
 
   @Get('sync/history')
@@ -98,6 +109,16 @@ export class RepositoriesController {
   @Post(':id/refresh')
   refresh(@Param('id') id: string) {
     return this.repositories.refreshLocal(id);
+  }
+
+  @Post(':id/clone')
+  clone(@Param('id') id: string, @Body(new ZodPipe(CloneBodySchema, 'Invalid clone request')) body: CloneInput) {
+    return this.repositories.cloneRepository(id, body ?? {});
+  }
+
+  @Post(':id/open-vscode')
+  openInVsCode(@Param('id') id: string) {
+    return this.repositories.openInVsCode(id);
   }
 
   /* ----------------------------------- git ---------------------------------- */

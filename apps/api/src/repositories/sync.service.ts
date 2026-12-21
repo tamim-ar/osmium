@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { existsSync } from 'node:fs';
 import {
   PullAllInputSchema,
   SyncExecuteInputSchema,
@@ -15,11 +16,12 @@ import {
   type SyncPlan,
   type SyncRecord,
   type SyncResult,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage, nowIso } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage, nowIso } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService, NotificationsService } from '../activity/activity.module';
 import { GitService, parseLocalCommit, runGit } from '../git/git.service';
+import { GithubService } from '../github/github.service';
 import { RepositoriesService } from './repositories.service';
 import { parseOrThrow } from '../common/zod';
 import { byNewest } from '../common/helpers';
@@ -53,6 +55,7 @@ export class SyncService {
     private readonly database: DatabaseService,
     private readonly repos: RepositoriesService,
     private readonly git: GitService,
+    private readonly github: GithubService,
     private readonly activity: ActivityService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -566,11 +569,21 @@ export class SyncService {
     };
   }
 
-  /** Safely fetch and fast-forward pull all mapped repositories. Never discards local changes. */
+  /**
+   * 1. Check connected GitHub account for any new repositories not yet imported (best-effort).
+   * 2. Check for any missing/unmapped local clones under default root (find existing or clone).
+   * 3. Fetch remote refs and fast-forward pull all mapped repositories. Never discards local changes.
+   */
   async pullAll(input: PullAllInput = {}): Promise<PullAllResult> {
     const parsed = parseOrThrow(PullAllInputSchema, input ?? {}, 'Invalid pull-all request');
     const confirm = parsed.confirm === true;
-    const repositories = await this.database.collection<Repository>('repositories').list();
+    const syncGithubImports = parsed.syncGithubImports !== false;
+    const cloneMissing = parsed.cloneMissing !== false;
+    const warnings: string[] = [];
+    let importedNew = 0;
+    let clonedMissing = 0;
+    let mappedExisting = 0;
+    const cloneFailuresById = new Map<string, string>();
     const results: PullAllItemResult[] = [];
     let mapped = 0;
     let pulled = 0;
@@ -579,8 +592,87 @@ export class SyncService {
     let failed = 0;
     let skipped = 0;
 
+    // Step 1: Check GitHub for newly created repositories not yet imported.
+    if (syncGithubImports) {
+      try {
+        const status = await this.github.getStatus();
+        if (status.connected) {
+          const existing = await this.database.collection<Repository>('repositories').list();
+          const existingFullNames = new Set(
+            existing.map((r) => r.github?.fullName?.toLowerCase()).filter((name): name is string => Boolean(name)),
+          );
+          const remoteRepos = await this.github.listRepositories({ refresh: true });
+          for (const item of remoteRepos) {
+            if (item.importedRepositoryId || existingFullNames.has(item.fullName.toLowerCase())) continue;
+            try {
+              await this.repos.create({
+                name: item.name,
+                description: item.description ?? undefined,
+                githubFullName: item.fullName,
+              });
+              existingFullNames.add(item.fullName.toLowerCase());
+              importedNew += 1;
+            } catch (err) {
+              warnings.push(`Could not import ${item.fullName}: ${errorMessage(err)}`);
+            }
+          }
+        }
+      } catch (err) {
+        warnings.push(`Could not check GitHub for new repositories: ${errorMessage(err)}`);
+      }
+    }
+
+    // Step 2: Detect missing local folders on disk & find/clone missing GitHub repositories.
+    if (cloneMissing) {
+      const currentRepos = await this.database.collection<Repository>('repositories').list();
+      for (const repo of currentRepos) {
+        if (repo.local && !existsSync(repo.local.path) && repo.github) {
+          // Stale mapping whose folder was moved or deleted: clear so cloneAll re-finds or re-clones it.
+          await this.database.collection<Repository>('repositories').update(repo.id, {
+            local: null,
+            updatedAt: nowIso(),
+          });
+        }
+      }
+      const needsRecovery = (await this.database.collection<Repository>('repositories').list()).some(
+        (repo) => repo.origin === 'github' && !repo.local,
+      );
+      if (needsRecovery) {
+        try {
+          const cloneResult = await this.repos.cloneAll({ reuseExisting: true });
+          clonedMissing = cloneResult.cloned;
+          mappedExisting = cloneResult.mappedExisting;
+          for (const item of cloneResult.results) {
+            if (item.status === 'failed') {
+              cloneFailuresById.set(item.repositoryId, item.detail ?? item.summary);
+            }
+          }
+        } catch (err) {
+          warnings.push(`Could not clone/locate missing repositories: ${errorMessage(err)}`);
+        }
+      }
+    }
+
+    // Step 3: Fetch remote refs and fast-forward pull every mapped repository.
+    const repositories = await this.database.collection<Repository>('repositories').list();
+
     for (const repo of repositories) {
       if (!repo.local) {
+        const cloneError = cloneFailuresById.get(repo.id);
+        if (cloneError) {
+          failed += 1;
+          results.push({
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            localPath: null,
+            branch: repo.github?.defaultBranch ?? null,
+            status: 'failed',
+            summary: `Missing local clone for '${repo.name}' could not be cloned.`,
+            detail: cloneError,
+            behind: 0,
+          });
+          continue;
+        }
         skipped += 1;
         results.push({
           repositoryId: repo.id,
@@ -590,6 +682,21 @@ export class SyncService {
           status: 'skipped',
           summary: 'Skipped: no local clone mapped.',
           detail: null,
+          behind: 0,
+        });
+        continue;
+      }
+
+      if (!existsSync(repo.local.path)) {
+        failed += 1;
+        results.push({
+          repositoryId: repo.id,
+          repositoryName: repo.name,
+          localPath: repo.local.path,
+          branch: repo.local.branch,
+          status: 'failed',
+          summary: `Local folder is missing: ${repo.local.path}`,
+          detail: 'The mapped folder no longer exists on disk.',
           behind: 0,
         });
         continue;
@@ -709,18 +816,22 @@ export class SyncService {
       type: 'sync.pull_all_completed',
       entityType: 'repository',
       entityId: 'all',
-      summary: `Pull all completed: ${pulled} pulled, ${upToDate} up to date, ${blocked} blocked, ${failed} failed, ${skipped} skipped.`,
-      metadata: { total: repositories.length, mapped, pulled, upToDate, blocked, failed, skipped },
+      summary: `Pull all completed: ${importedNew} imported, ${clonedMissing} cloned, ${mappedExisting} mapped existing, ${pulled} pulled, ${upToDate} up to date, ${blocked} blocked, ${failed} failed, ${skipped} skipped.`,
+      metadata: { total: repositories.length, mapped, importedNew, clonedMissing, mappedExisting, pulled, upToDate, blocked, failed, skipped, warnings },
     });
 
     return {
       total: repositories.length,
       mapped,
+      importedNew,
+      clonedMissing,
+      mappedExisting,
       pulled,
       upToDate,
       blocked,
       failed,
       skipped,
+      warnings,
       results,
       finishedAt,
     };

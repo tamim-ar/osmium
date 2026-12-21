@@ -1,7 +1,7 @@
 import { Catch, HttpException, Logger, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { isDatabaseError } from '@nexora/json-database';
+import { isDatabaseError } from '@osmium/json-database';
 import { normalizeError } from './zod';
 
 /**

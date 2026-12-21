@@ -1,5 +1,5 @@
 {
-  "name": "@nexora/shared",
+  "name": "@osmium/shared",
   "version": "0.1.0",
   "private": true,
   "description": "Isomorphic shared primitives for OSMIUM: errors, logging, ids, redaction.",
@@ -20,7 +20,7 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "devDependencies": {
-    "@nexora/config": "workspace:*",
+    "@osmium/config": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

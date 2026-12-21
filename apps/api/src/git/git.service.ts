@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { AppError, ErrorCodes, errorMessage } from '@nexora/shared';
+import { AppError, ErrorCodes, errorMessage } from '@osmium/shared';
 import type {
   CreateBranchInput,
   GitBranch,
@@ -15,7 +15,7 @@ import type {
   GitStatus,
   LocalCommit,
   LocalMapping,
-} from '@nexora/types';
+} from '@osmium/types';
 import { isSafeRelativePath } from '../common/helpers';
 
 export interface GitExecResult {
@@ -29,9 +29,11 @@ export interface GitExecResult {
 export interface GitExecOptions {
   timeoutMs?: number;
   maxBuffer?: number;
+  env?: NodeJS.ProcessEnv;
 }
 
 const DEFAULT_GIT_TIMEOUT = 30_000;
+const CLONE_GIT_TIMEOUT = 180_000;
 const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
 const MAX_DIFF_CHARS = 200_000;
 
@@ -49,6 +51,7 @@ export function runGit(cwd: string, args: string[], options: GitExecOptions = {}
         encoding: 'utf8',
         env: {
           ...process.env,
+          ...(options.env ?? {}),
           GIT_TERMINAL_PROMPT: '0',
           GIT_ASKPASS: '',
           SSH_ASKPASS: '',
@@ -339,6 +342,42 @@ export class GitService {
     return result.ok;
   }
 
+  /**
+   * Clone a GitHub HTTPS repository into `targetDir` without embedding credentials
+   * in argv or writing them to `.git/config`. Uses GIT_CONFIG_* env vars when a token is provided.
+   */
+  async clone(cloneUrl: string, targetDir: string, options: { authToken?: string | null; timeoutMs?: number } = {}): Promise<void> {
+    const resolvedTarget = path.resolve(targetDir);
+    const parentDir = path.dirname(resolvedTarget);
+    let parsed: URL;
+    try {
+      parsed = new URL(cloneUrl);
+    } catch {
+      throw AppError.validation('Invalid repository clone URL.');
+    }
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'github.com') {
+      throw AppError.validation('Only https://github.com repository clone URLs are supported.');
+    }
+    await fs.mkdir(parentDir, { recursive: true });
+    const extraEnv: NodeJS.ProcessEnv = {};
+    const token = options.authToken?.trim() || null;
+    if (token) {
+      const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
+      extraEnv.GIT_CONFIG_COUNT = '1';
+      extraEnv.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader';
+      extraEnv.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
+    }
+    const result = await runGit(parentDir, ['clone', '--', cloneUrl, resolvedTarget], {
+      timeoutMs: options.timeoutMs ?? CLONE_GIT_TIMEOUT,
+      env: extraEnv,
+    });
+    if (!result.ok) {
+      // Redact token if git echoed anything unexpected
+      const redact = (s: string) => (token ? s.split(token).join('[REDACTED]') : s);
+      throw gitError({ ...result, stdout: redact(result.stdout), stderr: redact(result.stderr) }, 'clone');
+    }
+  }
+
   /** Read git status for a mapped repository path. */
   async status(repoPath: string): Promise<GitStatus> {
     const resolved = path.resolve(repoPath);
@@ -455,8 +494,52 @@ export class GitService {
 
   async remoteUrl(repoPath: string, remote = 'origin'): Promise<string | null> {
     const result = await runGit(path.resolve(repoPath), ['remote', 'get-url', remote]);
-    if (!result.ok) return null;
-    return result.stdout.trim() || null;
+    if (result.ok) return result.stdout.trim() || null;
+    if (/detected dubious ownership/i.test(result.stderr)) {
+      return this.readOriginFromGitConfig(repoPath, remote);
+    }
+    return null;
+  }
+
+  /** Read a remote URL directly from `.git/config` when git refuses due to dubious ownership. */
+  async readOriginFromGitConfig(repoPath: string, remote = 'origin'): Promise<string | null> {
+    try {
+      const configPath = path.join(path.resolve(repoPath), '.git', 'config');
+      const content = await fs.readFile(configPath, 'utf8');
+      let inSection = false;
+      const targetHeader = `[remote "${remote}"]`;
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (line.startsWith('[')) {
+          inSection = line.toLowerCase() === targetHeader.toLowerCase();
+          continue;
+        }
+        if (inSection) {
+          const match = /^url\s*=\s*(.+)$/i.exec(line);
+          if (match) return (match[1] ?? '').trim() || null;
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Add a specific repository folder to git's global `safe.directory` list only when git
+   * reports a `dubious ownership` error for that exact path. Never uses `*`.
+   */
+  async ensureSafeDirectory(repoPath: string): Promise<boolean> {
+    const resolved = path.resolve(repoPath);
+    const check = await runGit(resolved, ['rev-parse', '--show-toplevel'], { timeoutMs: 10_000 });
+    if (check.ok) return false;
+    if (!/detected dubious ownership/i.test(`${check.stderr}\n${check.stdout}`)) return false;
+    const posixPath = resolved.replace(/\\/g, '/');
+    const existing = await runGit(process.cwd(), ['config', '--global', '--get-all', 'safe.directory'], { timeoutMs: 10_000 });
+    const alreadyListed = existing.ok && existing.stdout.split(/\r?\n/).some((line) => line.trim().toLowerCase() === posixPath.toLowerCase());
+    if (alreadyListed) return false;
+    const add = await runGit(process.cwd(), ['config', '--global', '--add', 'safe.directory', posixPath], { timeoutMs: 10_000 });
+    return add.ok;
   }
 
   async diff(repoPath: string, options: { file?: string; staged?: boolean } = {}): Promise<GitDiff> {

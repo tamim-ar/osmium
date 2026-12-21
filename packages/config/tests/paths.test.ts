@@ -8,6 +8,7 @@ import {
   parseEnvFile,
   resolveApiPort,
   resolveDataDir,
+  resolveDefaultRepositoriesDir,
 } from '../src';
 
 describe('parseEnvFile', () => {
@@ -39,6 +40,22 @@ describe('resolveDataDir', () => {
     expect(win).toBe('C:\\Users\\me\\AppData\\Local\\Osmium\\data');
     const linux = resolveDataDir({ XDG_DATA_HOME: '/home/me/.local/share' } as NodeJS.ProcessEnv, 'linux');
     expect(linux).toBe(path.join('/home/me/.local/share', 'osmium', 'data'));
+  });
+});
+
+describe('resolveDefaultRepositoriesDir', () => {
+  it('defaults to one directory above OSMIUM_ROOT', () => {
+    const root = path.resolve(path.sep, 'MEGA', 'Programming', 'osmium');
+    const dir = resolveDefaultRepositoriesDir({ OSMIUM_ROOT: root } as NodeJS.ProcessEnv);
+    expect(dir).toBe(path.resolve(root, '..'));
+  });
+
+  it('prefers explicit OSMIUM_REPOS_DIR and resolves relative paths against OSMIUM_ENV_DIR', () => {
+    const envDir = path.resolve(path.sep, 'work', 'osmium');
+    const rel = resolveDefaultRepositoriesDir({ OSMIUM_REPOS_DIR: '../repos', OSMIUM_ENV_DIR: envDir } as NodeJS.ProcessEnv);
+    expect(rel).toBe(path.resolve(envDir, '..', 'repos'));
+    const abs = path.resolve(path.sep, 'custom-repos');
+    expect(resolveDefaultRepositoriesDir({ OSMIUM_REPOS_DIR: abs } as NodeJS.ProcessEnv)).toBe(abs);
   });
 });
 

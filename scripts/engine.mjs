@@ -27,10 +27,10 @@ if (!fs.existsSync(pythonExe)) {
 
 if (command === 'dev') {
   const port = process.env.OSMIUM_ENGINE_PORT || '8000';
-  run(pythonExe, ['-m', 'uvicorn', 'nexora_engine.main:app', '--host', '127.0.0.1', '--port', port, '--reload']);
+  run(pythonExe, ['-m', 'uvicorn', 'osmium_engine.main:app', '--host', '127.0.0.1', '--port', port, '--reload']);
 } else if (command === 'start') {
   const port = process.env.OSMIUM_ENGINE_PORT || '8000';
-  run(pythonExe, ['-m', 'uvicorn', 'nexora_engine.main:app', '--host', '127.0.0.1', '--port', port]);
+  run(pythonExe, ['-m', 'uvicorn', 'osmium_engine.main:app', '--host', '127.0.0.1', '--port', port]);
 } else if (command === 'test') {
   run(pythonExe, ['-m', 'pytest', 'tests']);
 } else {

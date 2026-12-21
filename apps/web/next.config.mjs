@@ -5,7 +5,7 @@ const nextConfig = {
   reactStrictMode: true,
   output: isDesktopExport ? 'export' : undefined,
   images: { unoptimized: true },
-  transpilePackages: ['@nexora/types', '@nexora/shared', '@nexora/utilities'],
+  transpilePackages: ['@osmium/types', '@osmium/shared', '@osmium/utilities'],
 };
 
 export default nextConfig;

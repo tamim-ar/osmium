@@ -13,9 +13,9 @@ import type {
   TestCase,
   TestPlan,
   TestRun,
-} from '@nexora/types';
-import { OSM_MODEL_ID } from '@nexora/types';
-import { AppError, newId, nowIso } from '@nexora/shared';
+} from '@osmium/types';
+import { OSM_MODEL_ID } from '@osmium/types';
+import { AppError, newId, nowIso } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService } from '../activity/activity.module';
 import { byNewest } from '../common/helpers';

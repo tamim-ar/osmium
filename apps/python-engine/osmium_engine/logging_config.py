@@ -57,27 +57,27 @@ def _format_value(value: Any) -> str:
 
 
 def setup_logging(level: str = "info", *, stream: Any = None) -> None:
-    """Configure the root ``nexora_engine`` logger (idempotent)."""
-    logger = logging.getLogger("nexora_engine")
+    """Configure the root ``osmium_engine`` logger (idempotent)."""
+    logger = logging.getLogger("osmium_engine")
     logger.setLevel(_LEVELS.get(level.strip().lower(), logging.INFO))
     logger.propagate = False
     target = stream if stream is not None else sys.stderr
     handler = None
     for existing in logger.handlers:
-        if getattr(existing, "_nexora_engine", False):
+        if getattr(existing, "_osmium_engine", False):
             handler = existing
             break
     if handler is None:
         handler = logging.StreamHandler(target)
-        handler._nexora_engine = True  # type: ignore[attr-defined]
+        handler._osmium_engine = True  # type: ignore[attr-defined]
         handler.setFormatter(StructuredFormatter())
         logger.addHandler(handler)
     else:
         handler.setStream(target)
-    logger.handlers = [h for h in logger.handlers if getattr(h, "_nexora_engine", False)]
+    logger.handlers = [h for h in logger.handlers if getattr(h, "_osmium_engine", False)]
 
 
 def get_logger(name: str) -> logging.Logger:
-    if name == "nexora_engine" or name.startswith("nexora_engine."):
+    if name == "osmium_engine" or name.startswith("osmium_engine."):
         return logging.getLogger(name)
-    return logging.getLogger(f"nexora_engine.{name}")
+    return logging.getLogger(f"osmium_engine.{name}")

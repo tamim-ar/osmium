@@ -1,12 +1,12 @@
 import { Global, Injectable, Module } from '@nestjs/common';
-import { AppError, newId, nowIso } from '@nexora/shared';
+import { AppError, newId, nowIso } from '@osmium/shared';
 import type {
   Activity,
   Notification,
   NotificationSeverity,
   NotificationType,
   Project,
-} from '@nexora/types';
+} from '@osmium/types';
 import { DatabaseService } from '../database/database.module';
 import { byNewest, byOldest } from '../common/helpers';
 

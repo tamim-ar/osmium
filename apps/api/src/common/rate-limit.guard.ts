@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AppError, ErrorCodes } from '@nexora/shared';
+import { AppError, ErrorCodes } from '@osmium/shared';
 import type { Request, Response } from 'express';
 
 export interface RateLimitOptions {

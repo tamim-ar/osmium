@@ -17,8 +17,8 @@ import {
   type ConversationUpdateInput,
   type Repository,
   type Settings,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage, newId, nowIso, truncate } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage, newId, nowIso, truncate } from '@osmium/shared';
 import { DatabaseService } from '../database/database.module';
 import { SettingsService } from '../settings/settings.service';
 import { SecretStoreService } from '../secrets/secret-store.service';

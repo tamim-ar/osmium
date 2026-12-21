@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { SettingsUpdateInputSchema, type SettingsUpdateInput } from '@nexora/types';
+import { SettingsUpdateInputSchema, type SettingsUpdateInput } from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { SettingsService } from './settings.service';

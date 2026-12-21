@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import express from 'express';
-import { ensureDataLayout, isLocalOrigin, loadRootEnv, resolveApiPort, resolveDataDir } from '@nexora/config';
+import { ensureDataLayout, isLocalOrigin, loadRootEnv, resolveApiPort, resolveDataDir } from '@osmium/config';
 import { AppModule } from './app.module';
 import { APP_VERSION, type RuntimeConfig } from './runtime/runtime.config';
 

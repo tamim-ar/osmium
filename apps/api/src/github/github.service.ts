@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AppError, ErrorCodes, nowIso } from '@nexora/shared';
+import { AppError, ErrorCodes, nowIso } from '@osmium/shared';
 import {
   GithubRepoSchema,
   type GithubBranch,
@@ -14,7 +14,7 @@ import {
   GithubUser,
   IntegrationsDoc,
   Repository,
-} from '@nexora/types';
+} from '@osmium/types';
 import { DatabaseService } from '../database/database.module';
 import { ActivityService } from '../activity/activity.module';
 import { SecretStoreService } from '../secrets/secret-store.service';

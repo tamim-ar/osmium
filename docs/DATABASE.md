@@ -1,6 +1,6 @@
 # OSMIUM Local JSON Database
 
-OSMIUM uses a dedicated, TypeScript-owned JSON storage engine (`@nexora/json-database`). No external database server is required.
+OSMIUM uses a dedicated, TypeScript-owned JSON storage engine (`@osmium/json-database`). No external database server is required.
 
 ## Safety Guarantees
 

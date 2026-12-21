@@ -9,8 +9,8 @@ import {
   type TestCaseUpdateInput,
   type TestPlan,
   type TestSuite,
-} from '@nexora/types';
-import { AppError, newId, nowIso } from '@nexora/shared';
+} from '@osmium/types';
+import { AppError, newId, nowIso } from '@osmium/shared';
 import { DatabaseService, CountersService } from '../database/database.module';
 import { ActivityService } from '../activity/activity.module';
 import { ProjectsService } from '../projects/projects.service';

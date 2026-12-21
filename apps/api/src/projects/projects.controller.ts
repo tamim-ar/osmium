@@ -6,7 +6,7 @@ import {
   type ProjectCreateInput,
   type ProjectListQuery,
   type ProjectUpdateInput,
-} from '@nexora/types';
+} from '@osmium/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { parseConfirmFlag } from '../common/zod';
 import { ProjectsService } from './projects.service';

@@ -192,7 +192,7 @@ def run() -> None:  # pragma: no cover - CLI entry helper
 
     settings = Settings.from_env()
     uvicorn.run(
-        "nexora_engine.main:app",
+        "osmium_engine.main:app",
         host=settings.host,
         port=settings.port,
         log_level=settings.log_level,

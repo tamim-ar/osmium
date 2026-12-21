@@ -21,9 +21,9 @@ import {
   type ApiVariableInput,
   type HttpMethod,
   type KeyValue,
-} from '@nexora/types';
-import { AppError, ErrorCodes, errorMessage, newId, nowIso, redactSecrets } from '@nexora/shared';
-import { sha256Hex } from '@nexora/json-database';
+} from '@osmium/types';
+import { AppError, ErrorCodes, errorMessage, newId, nowIso, redactSecrets } from '@osmium/shared';
+import { sha256Hex } from '@osmium/json-database';
 import { DatabaseService } from '../database/database.module';
 import { SecretStoreService } from '../secrets/secret-store.service';
 import { EngineClientService } from '../engine/engine.client';

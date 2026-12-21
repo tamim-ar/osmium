@@ -15,9 +15,9 @@ import {
   type DeviceRegisterInput,
   type DeviceRegistrationResult,
   type DeviceRenameInput,
-} from '@nexora/types';
-import { AppError, ErrorCodes, newId, nowIso } from '@nexora/shared';
-import { sha256Hex } from '@nexora/json-database';
+} from '@osmium/types';
+import { AppError, ErrorCodes, newId, nowIso } from '@osmium/shared';
+import { sha256Hex } from '@osmium/json-database';
 import { DatabaseService } from '../database/database.module';
 import { SettingsService } from '../settings/settings.service';
 import { ActivityService } from '../activity/activity.module';

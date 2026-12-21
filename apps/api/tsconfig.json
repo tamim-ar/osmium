@@ -1,5 +1,5 @@
 {
-  "extends": "@nexora/config/tsconfig.lib.json",
+  "extends": "@osmium/config/tsconfig.lib.json",
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",

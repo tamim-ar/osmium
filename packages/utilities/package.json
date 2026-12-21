@@ -1,5 +1,5 @@
 {
-  "name": "@nexora/utilities",
+  "name": "@osmium/utilities",
   "version": "0.1.0",
   "private": true,
   "description": "Browser-safe developer utilities for OSMIUM: JSON, diff, encoding, JWT decoding, regex, time, ids, hashing, env and SQL.",
@@ -20,7 +20,7 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "devDependencies": {
-    "@nexora/config": "workspace:*",
+    "@osmium/config": "workspace:*",
     "@types/node": "24.10.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
