@@ -5,15 +5,20 @@ import {
   AiChatInputSchema,
   ConversationCreateInputSchema,
   ConversationUpdateInputSchema,
+  OsmFeedbackInputSchema,
+  OsmMemoryCreateInputSchema,
   type AiChatInput,
   type ConversationCreateInput,
   type ConversationUpdateInput,
+  type OsmFeedbackInput,
+  type OsmMemoryCreateInput,
 } from '@nexora/types';
 import { ZodPipe } from '../common/zod.pipe';
 import { normalizeError, parseConfirmFlag } from '../common/zod';
 import { RateLimit } from '../common/rate-limit.guard';
 import { ContextSelectionSchema, type ContextSelection } from './ai-context.service';
 import { AiService } from './ai.service';
+import { OsmLocalModelService } from './osm-local-model.service';
 
 const ApiKeySchema = z.object({
   apiKey: z.string().trim().min(10, 'The API key looks too short').max(500),
@@ -25,7 +30,10 @@ const UpdateConversationBodySchema = ConversationUpdateInputSchema.refine((value
 
 @Controller('ai')
 export class AiController {
-  constructor(private readonly ai: AiService) {}
+  constructor(
+    private readonly ai: AiService,
+    private readonly osm: OsmLocalModelService,
+  ) {}
 
   @Get('status')
   status() {
@@ -33,8 +41,40 @@ export class AiController {
   }
 
   @Put('key')
-  setKey(@Body(new ZodPipe(ApiKeySchema, 'Invalid Groq API key')) body: { apiKey: string }) {
+  setKey(@Body(new ZodPipe(ApiKeySchema, 'Invalid API key')) body: { apiKey: string }) {
     return this.ai.setApiKey(body.apiKey);
+  }
+
+  @Post('models/refresh')
+  refreshModels() {
+    return this.ai.refreshModels();
+  }
+
+  /* --------------------------- OSM 1.0 local memory --------------------------- */
+
+  @Get('osm/memory')
+  listOsmMemory() {
+    return this.osm.listMemory();
+  }
+
+  @Post('osm/memory')
+  teachOsm(@Body(new ZodPipe(OsmMemoryCreateInputSchema, 'Invalid OSM 1.0 memory entry')) body: OsmMemoryCreateInput) {
+    return this.osm.teach(body);
+  }
+
+  @Post('osm/memory/:id/feedback')
+  feedbackOsmMemory(@Param('id') id: string, @Body(new ZodPipe(OsmFeedbackInputSchema, 'Invalid feedback')) body: OsmFeedbackInput) {
+    return this.osm.recordFeedback(id, body);
+  }
+
+  @Post('osm/feedback')
+  feedbackOsmAnswer(@Body(new ZodPipe(OsmFeedbackInputSchema, 'Invalid feedback')) body: OsmFeedbackInput) {
+    return this.osm.recordAnswerFeedback(body);
+  }
+
+  @Delete('osm/memory/:id')
+  deleteOsmMemory(@Param('id') id: string) {
+    return this.osm.deleteMemory(id);
   }
 
   @Delete('key')

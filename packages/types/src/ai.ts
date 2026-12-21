@@ -142,4 +142,36 @@ export type AiStreamEvent =
   | { type: 'done'; messageId: string; finishReason: string | null; usage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | null; aborted?: boolean }
   | { type: 'error'; code: string; message: string };
 
-export const EMBEDDED_MODEL_FALLBACKS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+export const OSM_MODEL_ID = 'osm-1.0';
+
+export const OsmMemorySourceSchema = z.enum(['taught', 'feedback', 'system']);
+export type OsmMemorySource = z.infer<typeof OsmMemorySourceSchema>;
+
+export const OsmMemoryEntrySchema = z.object({
+  id: IdSchema,
+  question: z.string().trim().min(1).max(2000),
+  answer: z.string().trim().min(1).max(12000),
+  keywords: z.array(z.string()).max(60).default([]),
+  source: OsmMemorySourceSchema.default('taught'),
+  helpfulCount: z.number().int().nonnegative().default(0),
+  unhelpfulCount: z.number().int().nonnegative().default(0),
+  useCount: z.number().int().nonnegative().default(0),
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type OsmMemoryEntry = z.infer<typeof OsmMemoryEntrySchema>;
+
+export const OsmMemoryCreateInputSchema = z.object({
+  question: z.string().trim().min(2).max(2000),
+  answer: z.string().trim().min(2).max(12000),
+});
+export type OsmMemoryCreateInput = z.infer<typeof OsmMemoryCreateInputSchema>;
+
+export const OsmFeedbackInputSchema = z.object({
+  rating: z.enum(['helpful', 'unhelpful']),
+  question: z.string().trim().max(2000).optional(),
+  answer: z.string().trim().max(12000).optional(),
+});
+export type OsmFeedbackInput = z.infer<typeof OsmFeedbackInputSchema>;
+
+export const EMBEDDED_MODEL_FALLBACKS = [OSM_MODEL_ID, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];

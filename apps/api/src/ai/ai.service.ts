@@ -5,6 +5,7 @@ import {
   ConversationCreateInputSchema,
   ConversationUpdateInputSchema,
   EMBEDDED_MODEL_FALLBACKS,
+  OSM_MODEL_ID,
   type AiChatInput,
   type AiContextInfo,
   type AiMessage,
@@ -29,6 +30,7 @@ import { byNewest, compactTitle } from '../common/helpers';
 import { AiContextService, ContextSelectionSchema, formatContextBlock, normalizeContextPath, type ContextSelection } from './ai-context.service';
 import { AI_PROVIDER, type AiChatMessage, type AiProvider, type AiStreamResult, type AiUsage } from './ai-provider';
 import { buildSystemPrompt } from './ai-prompts';
+import { OsmLocalModelService } from './osm-local-model.service';
 
 export const GROQ_KEY_SECRET = 'groq.apiKey';
 export const DEFAULT_GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
@@ -54,6 +56,7 @@ export class AiService {
     private readonly secrets: SecretStoreService,
     private readonly activity: ActivityService,
     private readonly context: AiContextService,
+    private readonly osm: OsmLocalModelService,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
     @Inject(RUNTIME_CONFIG) private readonly runtime: RuntimeConfig,
   ) {}
@@ -81,29 +84,81 @@ export class AiService {
   async status(): Promise<AiStatus> {
     const [settings, keyInfo, backend] = await Promise.all([this.settings.get(), this.resolveKey(), this.secrets.backendInfo()]);
     const fallbackModels = [...EMBEDDED_MODEL_FALLBACKS];
-    const models = settings.ai.models.length > 0 ? settings.ai.models : fallbackModels;
+    const configuredModels = settings.ai.models.length > 0 ? settings.ai.models : fallbackModels;
+    const models = configuredModels.includes(OSM_MODEL_ID) ? configuredModels : [OSM_MODEL_ID, ...configuredModels];
+    const defaultModel = keyInfo.key !== null ? settings.ai.defaultModel || OSM_MODEL_ID : settings.ai.defaultModel || OSM_MODEL_ID;
     return {
       provider: 'groq',
-      configured: keyInfo.key !== null,
+      configured: true,
       source: keyInfo.source,
-      defaultModel: settings.ai.defaultModel,
+      defaultModel: models.includes(defaultModel) ? defaultModel : OSM_MODEL_ID,
       models,
       baseUrl: this.baseUrl(),
       secretStoreBackend: backend.name,
     };
   }
 
+  /** Fetch available model IDs from the OpenAI-compatible `/models` endpoint. */
+  private async fetchAvailableModels(apiKey: string): Promise<string[]> {
+    const url = `${this.baseUrl()}/models`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!response.ok) return [];
+      const payload = (await response.json()) as { data?: Array<{ id?: unknown }> };
+      const raw = Array.isArray(payload?.data) ? payload.data : [];
+      const seen = new Set<string>();
+      const models: string[] = [];
+      for (const entry of raw) {
+        if (typeof entry?.id !== 'string') continue;
+        const id = entry.id.trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        models.push(id);
+      }
+      models.sort((a, b) => a.localeCompare(b));
+      return models;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async syncModelsFromApi(apiKey: string): Promise<void> {
+    const discovered = await this.fetchAvailableModels(apiKey);
+    if (discovered.length === 0) return;
+    const current = await this.settings.get();
+    const defaultModel = discovered.includes(current.ai.defaultModel) ? current.ai.defaultModel : discovered[0]!;
+    await this.settings.update({ ai: { models: discovered, defaultModel } });
+  }
+
+  async refreshModels(): Promise<AiStatus> {
+    const keyInfo = await this.resolveKey();
+    if (!keyInfo.key) {
+      throw new AppError('Add an AI API key before refreshing models.', { code: ErrorCodes.AI_NOT_CONFIGURED, status: 400 });
+    }
+    await this.syncModelsFromApi(keyInfo.key);
+    return this.status();
+  }
+
   async setApiKey(rawKey: string): Promise<AiStatus> {
     const key = rawKey.trim();
     if (key.length < 10 || key.length > 500 || /\s/.test(key)) {
-      throw AppError.validation('Enter a valid Groq API key (10–500 characters, no whitespace).');
+      throw AppError.validation('Enter a valid API key (10–500 characters, no whitespace).');
     }
     await this.secrets.set(GROQ_KEY_SECRET, key);
+    await this.syncModelsFromApi(key);
     await this.activity.record({
       type: 'ai.key_set',
       entityType: 'ai',
       entityId: 'groq',
-      summary: 'Stored the Groq API key in the OS credential store',
+      summary: 'Stored the AI API key in the OS credential store',
     });
     return this.status();
   }
@@ -114,7 +169,7 @@ export class AiService {
       type: 'ai.key_removed',
       entityType: 'ai',
       entityId: 'groq',
-      summary: deleted ? 'Removed the stored Groq API key from the credential store' : 'No stored Groq API key was present',
+      summary: deleted ? 'Removed the stored AI API key from the credential store' : 'No stored AI API key was present',
     });
     return this.status();
   }
@@ -276,20 +331,22 @@ export class AiService {
   async *streamChat(input: AiChatInput, signal: AbortSignal): AsyncGenerator<AiStreamEvent, void, void> {
     const parsed = parseOrThrow(AiChatInputSchema, input, 'Invalid chat request');
     const settings: Settings = await this.settings.get();
-    const keyInfo = await this.resolveKey();
-    if (!keyInfo.key) {
-      throw new AppError(
-        'Groq is not configured. Add a Groq API key in Settings → AI (or set GROQ_API_KEY in the environment).',
-        { code: ErrorCodes.AI_NOT_CONFIGURED, status: 400 },
-      );
-    }
 
     let existing: Conversation | null = null;
     if (parsed.conversationId) existing = await this.requireConversation(parsed.conversationId);
     const baseContext = existing ? existing.context : defaultContext();
     const context = await this.normalizeContext(baseContext, parsed.context);
-    const model = parsed.model || existing?.model || settings.ai.defaultModel || EMBEDDED_MODEL_FALLBACKS[0]!;
+    const model = parsed.model || existing?.model || settings.ai.defaultModel || OSM_MODEL_ID;
     const task: AiTask = parsed.task ?? 'chat';
+    const isLocalOsm = model === OSM_MODEL_ID;
+
+    const keyInfo = isLocalOsm ? { key: null, source: 'none' as const } : await this.resolveKey();
+    if (!isLocalOsm && !keyInfo.key) {
+      throw new AppError(
+        'No external API key is configured. Add an API key on the AI page or switch the model to OSM 1.0 (Local).',
+        { code: ErrorCodes.AI_NOT_CONFIGURED, status: 400 },
+      );
+    }
 
     // Build the explicit context selection before mutating any conversation data.
     const resolved = await this.context.buildContext(context, settings);
@@ -356,6 +413,36 @@ export class AiService {
       context: resolved.info,
     };
 
+    // Built-in local self-improving model (OSM 1.0) — runs 100% offline with zero API keys.
+    if (isLocalOsm) {
+      const osmResult = await this.osm.answer(parsed.message);
+      const chunks = osmResult.answer.match(/.{1,48}(\s|$)|\n+/g) ?? [osmResult.answer];
+      for (const chunk of chunks) {
+        if (signal.aborted) break;
+        yield { type: 'delta', content: chunk };
+      }
+      const assistant: AiMessage = {
+        id: assistantMessageId,
+        role: 'assistant',
+        content: osmResult.answer,
+        task,
+        model: OSM_MODEL_ID,
+        createdAt: nowIso(),
+        context: resolved.info,
+        error: null,
+        aborted: signal.aborted,
+      };
+      await this.appendAssistantMessage(conversation.id, assistant, OSM_MODEL_ID, context);
+      yield {
+        type: 'done',
+        messageId: assistantMessageId,
+        finishReason: signal.aborted ? 'aborted' : 'stop',
+        usage: null,
+        aborted: signal.aborted,
+      };
+      return;
+    }
+
     const controller = new AbortController();
     const onAbort = (): void => controller.abort();
     if (signal.aborted) controller.abort();
@@ -376,7 +463,7 @@ export class AiService {
 
     let content = '';
     try {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && keyInfo.key) {
         const providerPromise = this.provider
           .streamChat(
             {

@@ -29,7 +29,7 @@ export default function SettingsPage() {
 
   const [workspaceName, setWorkspaceName] = useState('');
   const [engineUrl, setEngineUrl] = useState('');
-  const [groqKey, setGroqKey] = useState('');
+  const [aiKey, setAiKey] = useState('');
   const [resetPhrase, setResetPhrase] = useState('');
   const [resetDone, setResetDone] = useState<string | null>(null);
 
@@ -45,11 +45,12 @@ export default function SettingsPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['settings'] }),
   });
 
-  const saveGroqKey = useMutation({
-    mutationFn: () => api.put('/secrets/groq.apiKey', { value: groqKey.trim() }),
+  const saveAiKey = useMutation({
+    mutationFn: () => api.put('/ai/key', { apiKey: aiKey.trim() }),
     onSuccess: () => {
-      setGroqKey('');
+      setAiKey('');
       void qc.invalidateQueries({ queryKey: ['ai', 'status'] });
+      void qc.invalidateQueries({ queryKey: ['settings'] });
     },
   });
 
@@ -62,7 +63,7 @@ export default function SettingsPage() {
     mutationFn: () => api.post<{ ok: true; secretsDeleted: number; collectionsReset: number }>('/settings/factory-reset', { confirmationText: resetPhrase.trim() }),
     onSuccess: (res) => {
       setResetPhrase('');
-      setGroqKey('');
+      setAiKey('');
       setResetDone(`Device wiped: removed ${res.secretsDeleted} stored credential(s) and reset ${res.collectionsReset} collection(s).`);
       try {
         window.localStorage.clear();
@@ -104,10 +105,10 @@ export default function SettingsPage() {
         </p>
         <div className="flex flex-wrap gap-2">
           <div className="min-w-64 flex-1">
-            <Input type="password" value={groqKey} onChange={(e) => setGroqKey(e.target.value)} placeholder="Groq API key (gsk_...)" />
+            <Input type="password" value={aiKey} onChange={(e) => setAiKey(e.target.value)} placeholder="AI API key" />
           </div>
-          <Button onClick={() => saveGroqKey.mutate()} disabled={!groqKey.trim() || saveGroqKey.isPending}>
-            Save Groq Key
+          <Button onClick={() => saveAiKey.mutate()} disabled={!aiKey.trim() || saveAiKey.isPending}>
+            {saveAiKey.isPending ? 'Saving...' : 'Save API Key'}
           </Button>
         </div>
       </Card>
@@ -139,7 +140,7 @@ export default function SettingsPage() {
         <div>
           <h2 className="text-sm font-semibold text-[var(--danger)]">Danger Zone — Wipe All Data From This Device</h2>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Use this before leaving or handing off this device. It permanently removes your GitHub login token, Groq API key,
+            Use this before leaving or handing off this device. It permanently removes your GitHub login token, AI API key,
             all stored credentials, all imported repositories, projects, QA data, defects, AI conversations, backups, logs,
             attachments, and resets settings back to defaults.
           </p>

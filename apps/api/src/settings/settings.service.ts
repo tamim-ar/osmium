@@ -32,6 +32,7 @@ const RECORD_COLLECTIONS = [
   'monitor-checks',
   'notifications',
   'conversations',
+  'osm-memory',
   'activity',
   'attachments',
   'jobs',
